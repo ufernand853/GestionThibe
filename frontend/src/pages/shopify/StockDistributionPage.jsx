@@ -6,11 +6,12 @@ import ErrorMessage from '../../components/ErrorMessage.jsx';
 import ArticleDistributionStock from './ArticleDistributionStock.jsx';
 import { formatDateTime24 } from '../../utils/dateTime.js';
 import { buildDistributionConfig, distributionFormError, distributionModes, matrixFromScale,
-  matrixFromSuggestions, initialDistributionMatrix, hasDistributionSuggestions, mergeDistributionSuggestions } from '../../utils/stockDistribution.js';
+  matrixFromSuggestions, initialDistributionMatrix, hasDistributionSuggestions, mergeDistributionSuggestions,
+  detectedDistributionOptions, initialDistributionForm, prefillDistributionUnitsPerBox, usableDistributionUnitsPerBox } from '../../utils/stockDistribution.js';
 import './StockDistributionPage.css';
 
 const endpoint = '/stock-distribution';
-const emptyForm = () => ({ mode: 'simple', unitsPerBox: '', safetyStock: '0', lowStockThreshold: '2' });
+const emptyForm = () => initialDistributionForm(null);
 const rowKey = row => JSON.stringify([row.color, row.size]);
 const displayOption = value => value || 'Sin opción';
 const sourceName = source => source ? `${source.scope === 'items' ? 'Artículo' : 'Grupo'}: ${source.name}` : 'Sin configuración';
@@ -63,11 +64,15 @@ export default function StockDistributionPage() {
   const [looseUnits, setLooseUnits] = useState({});
   const [manualRows, setManualRows] = useState([{ color: '', size: '', units: '0', counted: false }]);
   const [stockSource, setStockSource] = useState(null);
+  const [articleStock, setArticleStock] = useState(null);
   const [preview, setPreview] = useState(null);
   const [previewError, setPreviewError] = useState('');
   const [previewing, setPreviewing] = useState(false);
   const recordRequest = useRef(0);
   const previewRequest = useRef(0);
+  const recordRef = useRef(null);
+  const articleStockRef = useRef(null);
+  const unitsPerBoxEdited = useRef(false);
   const targetId = scope === 'groups' ? groupId : itemId;
   const target = `${scope}/${targetId}`;
   const activeTarget = useRef(target);
@@ -83,10 +88,9 @@ export default function StockDistributionPage() {
   function loadForm(config, suggestions = openingSuggestions) {
     setStockSource(null);
     setMatrixImportError('');
-    setForm(config ? {
-      mode: config.mode, unitsPerBox: String(config.unitsPerBox),
-      safetyStock: String(config.safetyStock), lowStockThreshold: String(config.lowStockThreshold)
-    } : emptyForm());
+    unitsPerBoxEdited.current = false;
+    const snapshot = scope === 'items' && articleStockRef.current?.itemId === itemId ? articleStockRef.current : null;
+    setForm(initialDistributionForm(config, suggestions, snapshot?.unitsPerBox));
     setMatrix(initialDistributionMatrix(config, suggestions));
     setLooseUnits({});
     setManualRows([{ color: '', size: '', units: '0', counted: false }]);
@@ -94,6 +98,7 @@ export default function StockDistributionPage() {
   }
 
   function acceptRecord(response, suggestions = openingSuggestions) {
+    recordRef.current = response;
     setRecord(response);
     setEditing(Boolean(response.ownConfig));
     loadForm(response.effective?.config, suggestions);
@@ -135,6 +140,12 @@ export default function StockDistributionPage() {
     setOpeningSuggestions([]);
     setOpeningError('');
     setMatrixImportError('');
+    recordRef.current = null;
+    unitsPerBoxEdited.current = false;
+    if (scope !== 'items' || articleStockRef.current?.itemId !== itemId) {
+      articleStockRef.current = null;
+      setArticleStock(null);
+    }
     setRecord(null);
     setEditing(false);
     setError('');
@@ -157,6 +168,7 @@ export default function StockDistributionPage() {
   }, [api, canRead, target]);
 
   function changeField(field, value) {
+    if (field === 'unitsPerBox') unitsPerBoxEdited.current = true;
     setStockSource(null);
     setForm(current => ({ ...current, [field]: value }));
     setSuccess('');
@@ -177,6 +189,33 @@ export default function StockDistributionPage() {
     } catch (err) {
       setMatrixImportError(err.message);
     }
+  }
+
+  function distributeByArticleOptions() {
+    if (!canWrite || saving || scope !== 'items' || !record) return;
+    try {
+      const nextMatrix = mergeDistributionSuggestions(matrix, openingSuggestions);
+      const base = editing ? form : initialDistributionForm(record.effective?.config, openingSuggestions, articleStock?.unitsPerBox);
+      setForm({ ...base, mode: 'scale' });
+      setEditing(true);
+      changeMatrix(nextMatrix);
+    } catch (err) {
+      setMatrixImportError(err.message);
+    }
+  }
+
+  function receiveArticleStock(snapshot) {
+    if (activeTarget.current !== `items/${snapshot.itemId}`) return;
+    articleStockRef.current = snapshot;
+    setArticleStock(snapshot);
+    if (recordRef.current?.targetId !== snapshot.itemId) return;
+    setForm(current => {
+      if (activeTarget.current !== `items/${snapshot.itemId}` || recordRef.current?.targetId !== snapshot.itemId) return current;
+      return prefillDistributionUnitsPerBox(current, {
+        hasEffectiveConfig: Boolean(recordRef.current.effective), edited: unitsPerBoxEdited.current,
+        unitsPerBox: snapshot.unitsPerBox
+      });
+    });
   }
 
   function addAxis(axis) {
@@ -260,6 +299,11 @@ export default function StockDistributionPage() {
     : [{ color: '', size: '' }];
   const readOnly = !canWrite || !editing || saving;
   const hasConfig = Boolean(record?.effective || editing);
+  const detectedOptions = detectedDistributionOptions(openingSuggestions);
+  const currentArticleStock = scope === 'items' && articleStock?.itemId === itemId ? articleStock : null;
+  const articleBoxCapacity = currentArticleStock?.unitsPerBox;
+  const hasArticleBoxCapacity = usableDistributionUnitsPerBox(articleBoxCapacity);
+  const capacityDiffers = hasArticleBoxCapacity && String(form.unitsPerBox).trim() !== '' && Number(form.unitsPerBox) !== articleBoxCapacity;
   const currentStockConfig = scope === 'items' && record?.targetId === itemId && hasConfig && !loading && !validationError
     ? buildDistributionConfig(form, matrix) : null;
 
@@ -312,7 +356,7 @@ export default function StockDistributionPage() {
       </section>
 
       {scope === 'items' && itemId && <ArticleDistributionStock key={itemId} itemId={itemId}
-        config={currentStockConfig} disabled={saving} onUseStock={useCurrentStock} />}
+        config={currentStockConfig} disabled={saving} onUseStock={useCurrentStock} onStockLoaded={receiveArticleStock} />}
 
       <ErrorMessage error={error} />
       {success && <div className="success-message" role="status">{success}</div>}
@@ -330,6 +374,29 @@ export default function StockDistributionPage() {
               {canWrite && editing && !record.ownConfig && <button type="button" className="secondary-button" onClick={() => acceptRecord(record)} disabled={saving}>Cancelar personalización</button>}
             </div>
           </div>
+          {scope === 'items' && <div className="sd-article-options">
+            <strong>Opciones detectadas en la ficha del artículo</strong>
+            {openingError ? <p className="sd-validation">No se pudieron traer los colores y talles de la ficha: {openingError} La regla guardada se conserva.</p>
+              : <>
+                {detectedOptions.colors.length > 0 && <p><strong>Colores:</strong> {detectedOptions.colors.join(', ')}</p>}
+                {detectedOptions.sizes.length > 0 && <p><strong>Talles:</strong> {detectedOptions.sizes.join(', ')}</p>}
+                {!detectedOptions.colors.length && !detectedOptions.sizes.length && <p>La ficha del artículo no tiene colores ni talles cargados. Completalos en Artículos o ingresalos en la matriz.</p>}
+                {form.mode === 'simple' && detectedOptions.combinationCount > 1 && <div className="sd-options-warning">
+                  <p>La ficha tiene {detectedOptions.combinationCount} combinaciones, pero esta regla está en modo Simple. Para definir cuántas unidades trae cada color o talle, prepará una escala.</p>
+                  {canWrite && <button type="button" className="secondary-button" disabled={saving} onClick={distributeByArticleOptions}>Distribuir por colores y talles</button>}
+                  <p className="sd-muted">El cambio prepara un borrador con cantidades en cero para las combinaciones nuevas. Se guarda únicamente al pulsar Guardar parámetros.</p>
+                </div>}
+              </>}
+            <ErrorMessage error={form.mode !== 'scale' ? matrixImportError : ''} />
+          </div>}
+          {currentArticleStock && <div className="sd-article-capacity">
+            <span>Ficha del artículo: <strong>{articleBoxCapacity ?? 'Sin dato'}</strong>{articleBoxCapacity != null ? ' unidades por caja' : ''}.</span>
+            {capacityDiffers && <p className="sd-capacity-warning">La ficha indica {articleBoxCapacity} unidades por caja y la configuración actual indica {form.unitsPerBox}. Revisá cuál corresponde a las cajas que vas a distribuir.</p>}
+            {canWrite && hasArticleBoxCapacity && Number(form.unitsPerBox) !== articleBoxCapacity && <button type="button" className="secondary-button" disabled={saving} onClick={() => {
+              setEditing(true);
+              changeField('unitsPerBox', String(articleBoxCapacity));
+            }}>Usar {articleBoxCapacity} de la ficha</button>}
+          </div>}
           {hasConfig && <form onSubmit={save}>
             <fieldset disabled={readOnly} className="sd-editor">
               <div className="sd-fields">
@@ -348,11 +415,7 @@ export default function StockDistributionPage() {
                   <button type="button" className="secondary-button" onClick={() => addAxis('sizes')} disabled={(matrix.sizes.length + 1) * matrix.colors.length > 50}>Agregar talle</button>
                   {scope === 'items' && hasDistributionSuggestions(openingSuggestions) && <button type="button" className="secondary-button" onClick={bringArticleOptions}>Traer colores y talles</button>}
                   <button type="button" className="secondary-button" onClick={loadExample}>Cargar ejemplo FY01</button></div>
-                {scope === 'items' && (openingError
-                  ? <p className="sd-validation">No se pudieron traer los colores y talles de la ficha: {openingError} La escala guardada se conserva y podés editarla manualmente.</p>
-                  : hasDistributionSuggestions(openingSuggestions)
-                    ? <p className="sd-muted">Los colores y talles provienen de la ficha del artículo, igual que en el catálogo. Traerlos conserva las cantidades y combinaciones anteriores; las nuevas celdas se agregan en cero. Las unidades por variante se ingresan a mano.</p>
-                    : <p className="sd-muted">La ficha del artículo no tiene colores ni talles cargados. Completalos en Artículos o ingresalos en esta matriz.</p>)}
+                {scope === 'items' && hasDistributionSuggestions(openingSuggestions) && <p className="sd-muted">Los colores y talles provienen de la ficha del artículo, igual que en el catálogo. Traerlos conserva las cantidades y combinaciones anteriores; las nuevas celdas se agregan en cero. Las unidades por variante se ingresan a mano.</p>}
                 <ErrorMessage error={matrixImportError} />
                 <p className="sd-muted">Si el artículo solo tiene color o solo talle, dejá vacía la otra dimensión. Máximo 50 combinaciones.</p>
                 <div className="sd-table-scroll"><table className="sd-matrix"><thead><tr><th scope="col">Color / Talle</th>

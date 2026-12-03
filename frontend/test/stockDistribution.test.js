@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { matrixFromScale, matrixToScale, distributionFormError, hasDistributionSuggestions,
-  matrixFromSuggestions, initialDistributionMatrix, mergeDistributionSuggestions } from '../src/utils/stockDistribution.js';
+  matrixFromSuggestions, initialDistributionMatrix, mergeDistributionSuggestions,
+  detectedDistributionOptions, initialDistributionForm, prefillDistributionUnitsPerBox } from '../src/utils/stockDistribution.js';
 
 test('la matriz conserva curvas distintas por color, incluyendo una dimensión sin nombre', () => {
   const scale = [{ color: 'Negro', size: '', units: 18 }, { color: 'Celeste', size: '', units: 10 }];
@@ -65,4 +66,38 @@ test('rechaza uniones de más de 50 celdas y ejes duplicados sin mutar la matriz
   assert.throws(() => mergeDistributionSuggestions(matrix, [{ color: 'Otro', size: 'M' }]), /supera las 50/);
   assert.equal(JSON.stringify(matrix), before);
   assert.throws(() => mergeDistributionSuggestions({ colors: ['Azul', ' azul '], sizes: ['M'], values: [['2'], ['3']] }, [{ color: 'Negro', size: 'M' }]), /repetidos/);
+});
+
+test('24GM237 muestra Beige y Negro sin inventar talles y conserva Simple15 frente a ficha84', () => {
+  const suggestions = [{ color: 'Beige', size: '' }, { color: 'Negro', size: '' }];
+  const saved = { mode: 'simple', unitsPerBox: 15, safetyStock: 1, lowStockThreshold: 2, scale: [] };
+  assert.deepEqual(detectedDistributionOptions(suggestions), { colors: ['Beige', 'Negro'], sizes: [], combinationCount: 2 });
+  assert.deepEqual(initialDistributionForm(saved, suggestions, 84), {
+    mode: 'simple', unitsPerBox: '15', safetyStock: '1', lowStockThreshold: '2'
+  });
+  assert.deepEqual(initialDistributionMatrix(saved, suggestions).values, [['0'], ['0']]);
+  assert.equal(saved.unitsPerBox, 15);
+});
+
+test('solo las configuraciones nuevas proponen escala para varias combinaciones y toman uPB de ficha', () => {
+  const suggestions = [{ color: 'Beige', size: '' }, { color: 'Negro', size: '' }];
+  assert.deepEqual(initialDistributionForm(null, suggestions, 84), {
+    mode: 'scale', unitsPerBox: '84', safetyStock: '0', lowStockThreshold: '2'
+  });
+  for (const options of [[], [{ color: '', size: '' }], [{ color: 'Beige', size: '' }]]) {
+    assert.equal(initialDistributionForm(null, options).mode, 'simple');
+  }
+  const inherited = { mode: 'manual', unitsPerBox: 12, safetyStock: 0, lowStockThreshold: 4, scale: [] };
+  assert.equal(initialDistributionForm(inherited, suggestions, 84).mode, 'manual');
+  assert.equal(initialDistributionForm(inherited, suggestions, 84).unitsPerBox, '12');
+});
+
+test('una ficha tardía completa solo uPB vacío sin regla efectiva ni edición manual', () => {
+  const empty = initialDistributionForm(null);
+  assert.equal(prefillDistributionUnitsPerBox(empty, { hasEffectiveConfig: false, edited: false, unitsPerBox: 84 }).unitsPerBox, '84');
+  for (const changes of [{ hasEffectiveConfig: true }, { edited: true }, { unitsPerBox: null }, { unitsPerBox: 0 }]) {
+    assert.strictEqual(prefillDistributionUnitsPerBox(empty, { hasEffectiveConfig: false, edited: false, unitsPerBox: 84, ...changes }), empty);
+  }
+  const written = { ...empty, unitsPerBox: '15' };
+  assert.strictEqual(prefillDistributionUnitsPerBox(written, { hasEffectiveConfig: false, edited: false, unitsPerBox: 84 }), written);
 });

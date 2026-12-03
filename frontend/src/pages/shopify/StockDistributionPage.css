@@ -50,6 +50,13 @@
 .stock-distribution .sd-stock-footnote { font-size: .85rem; line-height: 1.55; color: #526278; margin-bottom: 0; }
 .stock-distribution .sd-stock-source { display: flex; flex-direction: column; gap: .45rem; margin-top: 1rem; padding: 1rem; border-left: 4px solid #5b7da5; border-radius: 5px; background: #f0f6fc; color: #344a63; font-size: .9rem; line-height: 1.5; }
 .stock-distribution .sd-stock-pending { color: #92400e; }
+.stock-distribution .sd-article-options { margin: .5rem 0 1rem; padding: .9rem 1rem; border-radius: 6px; background: #f7f9fc; border: 1px solid #e2e8f0; font-size: .9rem; }
+.stock-distribution .sd-article-options p { margin: .5rem 0; line-height: 1.5; }
+.stock-distribution .sd-options-warning { margin-top: .8rem; border-top: 1px solid #dbe2ec; padding-top: .4rem; }
+.stock-distribution .sd-options-warning > p:first-child, .stock-distribution .sd-capacity-warning { color: #92400e; }
+.stock-distribution .sd-article-capacity { margin: .75rem 0 1rem; padding: .7rem 0; border-bottom: 1px solid #e2e8f0; font-size: .9rem; line-height: 1.5; }
+.stock-distribution .sd-article-capacity button { margin-top: .5rem; }
+.stock-distribution .sd-capacity-warning { margin: .45rem 0 0; }
 @media (max-width: 720px) {
   .stock-distribution .sd-heading, .stock-distribution .sd-section-title { flex-direction: column; }
   .stock-distribution .sd-fields { grid-template-columns: 1fr; }

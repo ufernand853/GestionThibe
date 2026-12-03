@@ -19,6 +19,41 @@ export function hasDistributionSuggestions(suggestions = []) {
   return suggestions.some(row => key(row.color || '') || key(row.size || ''));
 }
 
+export function detectedDistributionOptions(suggestions = []) {
+  const colors = new Map();
+  const sizes = new Map();
+  const combinations = new Set();
+  for (const row of suggestions) {
+    const color = (row.color || '').trim().normalize('NFC');
+    const size = (row.size || '').trim().normalize('NFC');
+    if (color && !colors.has(key(color))) colors.set(key(color), color);
+    if (size && !sizes.has(key(size))) sizes.set(key(size), size);
+    combinations.add(JSON.stringify([key(color), key(size)]));
+  }
+  return { colors: [...colors.values()], sizes: [...sizes.values()], combinationCount: combinations.size };
+}
+
+export function usableDistributionUnitsPerBox(value) {
+  return Number.isSafeInteger(value) && value > 0 && value <= 1000000;
+}
+
+export function initialDistributionForm(config, suggestions = [], articleUnitsPerBox = null) {
+  if (config) return {
+    mode: config.mode, unitsPerBox: String(config.unitsPerBox),
+    safetyStock: String(config.safetyStock), lowStockThreshold: String(config.lowStockThreshold)
+  };
+  return {
+    mode: detectedDistributionOptions(suggestions).combinationCount > 1 ? 'scale' : 'simple',
+    unitsPerBox: usableDistributionUnitsPerBox(articleUnitsPerBox) ? String(articleUnitsPerBox) : '',
+    safetyStock: '0', lowStockThreshold: '2'
+  };
+}
+
+export function prefillDistributionUnitsPerBox(form, { hasEffectiveConfig, edited, unitsPerBox }) {
+  return !hasEffectiveConfig && !edited && String(form.unitsPerBox).trim() === '' && usableDistributionUnitsPerBox(unitsPerBox)
+    ? { ...form, unitsPerBox: String(unitsPerBox) } : form;
+}
+
 export function matrixFromSuggestions(suggestions = []) {
   const matrix = matrixFromScale(suggestions.map(row => ({ color: row.color || '', size: row.size || '', units: 0 })));
   if (matrix.colors.length * matrix.sizes.length > 50) throw new Error('Los colores y talles de la ficha superan las 50 combinaciones permitidas.');

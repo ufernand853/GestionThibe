@@ -10,6 +10,8 @@ Se guardan el modo Simple, Por escala o Manual; las unidades por caja; el margen
 
 Al crear una configuración por artículo sin escala guardada, la matriz propone los colores y talles de la ficha usando las mismas combinaciones del catálogo online. Las celdas nuevas comienzan en cero: el contenido de la caja debe completarse antes de guardar. Una escala propia o heredada conserva sus cantidades. **Traer colores y talles** permite agregar opciones de la ficha a una matriz existente, manteniendo sus combinaciones y cantidades anteriores; si la unión supera 50 combinaciones se conserva la matriz sin cambios. Si la ficha no tiene opciones, se pueden completar manualmente.
 
+Las opciones detectadas se muestran también cuando el modo elegido es Simple. Si hay varias combinaciones, **Distribuir por colores y talles** permite pasar al editor Por escala sin guardar automáticamente. Una configuración nueva sin regla efectiva propone Por escala cuando detecta más de una combinación; las reglas existentes o heredadas conservan su modo. Las unidades por caja de la ficha se proponen en una configuración nueva con el campo vacío. Si una regla guardada tiene otro valor, se muestra la diferencia y el botón **Usar [cantidad] de la ficha**, sin reemplazar lo guardado ni lo que el usuario haya escrito.
+
 Los cambios se protegen con una revisión: dos personas que editen la misma regla no se sobrescriben silenciosamente. Cada guardado o restauración de herencia conserva una copia con fecha, usuario y revisión.
 
 ## Simulación
