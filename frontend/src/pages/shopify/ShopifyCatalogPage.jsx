@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
 import { API_ROOT_URL } from '../../utils/apiConfig.js';
 import { fileToDataUrl } from '../../utils/fileToDataUrl.js';
+import SavedDistributionScale from './SavedDistributionScale.jsx';
 
 const endpoint = '/shopify/catalog';
 const emptyModel = { code: '', title: '', variants: [], galleries: [], boxes: [] };
@@ -369,6 +370,7 @@ function BoxScale({ box, variants, onApply }) {
   return (
     <details>
       <summary>Calcular por escala de caja</summary>
+      <SavedDistributionScale variants={variants} unitsPerBox={unitsPerBox} onLoad={setScale} />
       <label>
         Cajas cerradas con esta escala
         <input type="number" step="any" value={closedBoxes}
@@ -799,6 +801,7 @@ export default function ShopifyCatalogPage() {
           <Link to="/shopify/catalogo">Catálogo online</Link>
           <Link to="/shopify/catalogo?vista=pedidos">Pedidos online</Link>
           <Link to="/shopify/catalogo?vista=alertas">Alertas de stock</Link>
+          <Link to="/shopify/distribution">Distribución por caja</Link>
           <Link to="/shopify">Integración Shopify</Link>
         </nav>
       </header>

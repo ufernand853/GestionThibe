@@ -565,7 +565,7 @@ router.get(
     Object.assign(filter, attributeFilters);
     if (search) {
       const regex = new RegExp(search, 'i');
-      appendAndFilter(filter, { $or: [{ code: regex }, { description: regex }] });
+      appendAndFilter(filter, { $or: [{ code: regex }, { sku: regex }, { description: regex }] });
     }
     if (typeof sku === 'string' && sku.trim()) {
       filter.sku = new RegExp(escapeRegex(sku.trim()), 'i');

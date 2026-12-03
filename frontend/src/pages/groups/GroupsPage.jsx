@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import LoadingIndicator from '../../components/LoadingIndicator.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
 import useApi from '../../hooks/useApi.js';
@@ -367,6 +368,9 @@ export default function GroupsPage() {
                           </div>
                         ) : (
                           <div style={{ display: 'flex', gap: '0.5rem' }}>
+                            <Link to={`/shopify/distribution?groupId=${group.id}`}>
+                              Distribución por caja
+                            </Link>
                             <button
                               type="button"
                               onClick={() => startGroupEdit(group)}
