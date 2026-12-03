@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { matrixFromScale, matrixToScale, distributionFormError } from '../src/utils/stockDistribution.js';
+import { matrixFromScale, matrixToScale, distributionFormError, hasDistributionSuggestions,
+  matrixFromSuggestions, initialDistributionMatrix, mergeDistributionSuggestions } from '../src/utils/stockDistribution.js';
 
 test('la matriz conserva curvas distintas por color, incluyendo una dimensión sin nombre', () => {
   const scale = [{ color: 'Negro', size: '', units: 18 }, { color: 'Celeste', size: '', units: 10 }];
@@ -14,4 +15,54 @@ test('valida suma, enteros y etiquetas duplicadas normalizadas', () => {
   assert.match(distributionFormError(form, { ...matrix, values: [['1']] }), /debe sumar/);
   assert.match(distributionFormError(form, { ...matrix, values: [['']] }), /enteros/);
   assert.match(distributionFormError(form, { colors: ['Azul', ' azul '], sizes: ['M'], values: [['1'], ['1']] }), /repetidos/);
+});
+
+test('usa las combinaciones del catálogo sin dividir etiquetas ni inferir cantidades', () => {
+  const suggestions = [
+    { color: 'Azul/Blanco', size: 'S-M' }, { color: 'Azul/Blanco', size: 'L' },
+    { color: 'Negro', size: 'S-M' }, { color: 'Negro', size: 'L' }
+  ];
+  assert.deepEqual(matrixFromSuggestions(suggestions), {
+    colors: ['Azul/Blanco', 'Negro'], sizes: ['S-M', 'L'], values: [['0', '0'], ['0', '0']]
+  });
+  assert.equal(hasDistributionSuggestions(suggestions), true);
+  assert.equal(hasDistributionSuggestions([{ color: '', size: '' }]), false);
+});
+
+test('inicia sin escala con los ejes inferidos pero conserva una escala propia o heredada completa', () => {
+  const suggestions = [{ color: 'Nuevo', size: 'XL' }];
+  const config = { mode: 'scale', unitsPerBox: 18, scale: [{ color: 'Anterior', size: 'M', units: 18 }] };
+  assert.deepEqual(initialDistributionMatrix(config, suggestions), {
+    colors: ['Anterior'], sizes: ['M'], values: [['18']]
+  });
+  for (const mode of ['simple', 'manual']) {
+    assert.deepEqual(initialDistributionMatrix({ mode, unitsPerBox: 48, scale: [] }, suggestions), {
+      colors: ['Nuevo'], sizes: ['XL'], values: [['0']]
+    });
+  }
+  assert.deepEqual(initialDistributionMatrix(null, suggestions).values, [['0']]);
+});
+
+test('une ejes por NFC, mayúsculas y espacios conservando etiquetas, cantidades y combinaciones anteriores', () => {
+  const matrix = { colors: ['Marrón', 'Negro'], sizes: ['M'], values: [['3'], ['7']] };
+  const suggestions = [{ color: ' MARRO\u0301N ', size: 'm' }, { color: 'Azul', size: 'L' }];
+  assert.deepEqual(mergeDistributionSuggestions(matrix, suggestions), {
+    colors: ['Marrón', 'Negro', 'Azul'], sizes: ['M', 'L'], values: [['3', '0'], ['7', '0'], ['0', '0']]
+  });
+  assert.deepEqual(matrix.values, [['3'], ['7']]);
+});
+
+test('conserva una dimensión vacía anterior y sus cantidades al incorporar nuevas opciones', () => {
+  const matrix = { colors: [''], sizes: ['M'], values: [['12']] };
+  assert.deepEqual(mergeDistributionSuggestions(matrix, [{ color: 'Azul', size: 'M' }]), {
+    colors: ['', 'Azul'], sizes: ['M'], values: [['12'], ['0']]
+  });
+});
+
+test('rechaza uniones de más de 50 celdas y ejes duplicados sin mutar la matriz', () => {
+  const matrix = { colors: Array.from({ length: 10 }, (_, i) => `Color ${i}`), sizes: ['S', 'M', 'L', 'XL', 'XXL'], values: Array.from({ length: 10 }, () => ['1', '1', '1', '1', '1']) };
+  const before = JSON.stringify(matrix);
+  assert.throws(() => mergeDistributionSuggestions(matrix, [{ color: 'Otro', size: 'M' }]), /supera las 50/);
+  assert.equal(JSON.stringify(matrix), before);
+  assert.throws(() => mergeDistributionSuggestions({ colors: ['Azul', ' azul '], sizes: ['M'], values: [['2'], ['3']] }, [{ color: 'Negro', size: 'M' }]), /repetidos/);
 });

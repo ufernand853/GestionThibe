@@ -5,7 +5,8 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
 import ArticleDistributionStock from './ArticleDistributionStock.jsx';
 import { formatDateTime24 } from '../../utils/dateTime.js';
-import { buildDistributionConfig, distributionFormError, distributionModes, matrixFromScale } from '../../utils/stockDistribution.js';
+import { buildDistributionConfig, distributionFormError, distributionModes, matrixFromScale,
+  matrixFromSuggestions, initialDistributionMatrix, hasDistributionSuggestions, mergeDistributionSuggestions } from '../../utils/stockDistribution.js';
 import './StockDistributionPage.css';
 
 const endpoint = '/stock-distribution';
@@ -55,6 +56,9 @@ export default function StockDistributionPage() {
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [matrix, setMatrix] = useState(() => matrixFromScale());
+  const [openingSuggestions, setOpeningSuggestions] = useState([]);
+  const [openingError, setOpeningError] = useState('');
+  const [matrixImportError, setMatrixImportError] = useState('');
   const [closedBoxes, setClosedBoxes] = useState('0');
   const [looseUnits, setLooseUnits] = useState({});
   const [manualRows, setManualRows] = useState([{ color: '', size: '', units: '0', counted: false }]);
@@ -76,22 +80,23 @@ export default function StockDistributionPage() {
     setPreviewing(false);
   }
 
-  function loadForm(config) {
+  function loadForm(config, suggestions = openingSuggestions) {
     setStockSource(null);
+    setMatrixImportError('');
     setForm(config ? {
       mode: config.mode, unitsPerBox: String(config.unitsPerBox),
       safetyStock: String(config.safetyStock), lowStockThreshold: String(config.lowStockThreshold)
     } : emptyForm());
-    setMatrix(matrixFromScale(config?.scale));
+    setMatrix(initialDistributionMatrix(config, suggestions));
     setLooseUnits({});
     setManualRows([{ color: '', size: '', units: '0', counted: false }]);
     invalidatePreview();
   }
 
-  function acceptRecord(response) {
+  function acceptRecord(response, suggestions = openingSuggestions) {
     setRecord(response);
     setEditing(Boolean(response.ownConfig));
-    loadForm(response.effective?.config);
+    loadForm(response.effective?.config, suggestions);
   }
 
   useEffect(() => {
@@ -127,14 +132,25 @@ export default function StockDistributionPage() {
     setLooseUnits({});
     setManualRows([{ color: '', size: '', units: '0', counted: false }]);
     setStockSource(null);
+    setOpeningSuggestions([]);
+    setOpeningError('');
+    setMatrixImportError('');
     setRecord(null);
     setEditing(false);
     setError('');
     setSuccess('');
     if (!canRead || !targetId) { setLoading(false); return; }
     setLoading(true);
-    api.get(`${endpoint}/${target}`).then(response => {
-      if (request === recordRequest.current) acceptRecord(response);
+    const openingRequest = scope === 'items' ? api.get(`/shopify/catalog/items/${itemId}/opening`).then(suggestions => {
+      if (!Array.isArray(suggestions)) throw new Error('La ficha no devolvió una lista de colores y talles válida.');
+      matrixFromSuggestions(suggestions);
+      return { suggestions, error: '' };
+    }).catch(err => ({ suggestions: [], error: err.message })) : Promise.resolve({ suggestions: [], error: '' });
+    Promise.all([api.get(`${endpoint}/${target}`), openingRequest]).then(([response, opening]) => {
+      if (request !== recordRequest.current) return;
+      setOpeningSuggestions(opening.suggestions);
+      setOpeningError(opening.error);
+      acceptRecord(response, opening.suggestions);
     }).catch(err => { if (request === recordRequest.current) setError(err.message); })
       .finally(() => { if (request === recordRequest.current) setLoading(false); });
     return () => { recordRequest.current += 1; previewRequest.current += 1; };
@@ -149,9 +165,18 @@ export default function StockDistributionPage() {
 
   function changeMatrix(next) {
     setStockSource(null);
+    setMatrixImportError('');
     setMatrix(next);
     setSuccess('');
     invalidatePreview();
+  }
+
+  function bringArticleOptions() {
+    try {
+      changeMatrix(mergeDistributionSuggestions(matrix, openingSuggestions));
+    } catch (err) {
+      setMatrixImportError(err.message);
+    }
   }
 
   function addAxis(axis) {
@@ -321,7 +346,14 @@ export default function StockDistributionPage() {
               {form.mode === 'scale' && <>
                 <div className="sd-actions"><button type="button" className="secondary-button" onClick={() => addAxis('colors')} disabled={(matrix.colors.length + 1) * matrix.sizes.length > 50}>Agregar color</button>
                   <button type="button" className="secondary-button" onClick={() => addAxis('sizes')} disabled={(matrix.sizes.length + 1) * matrix.colors.length > 50}>Agregar talle</button>
+                  {scope === 'items' && hasDistributionSuggestions(openingSuggestions) && <button type="button" className="secondary-button" onClick={bringArticleOptions}>Traer colores y talles</button>}
                   <button type="button" className="secondary-button" onClick={loadExample}>Cargar ejemplo FY01</button></div>
+                {scope === 'items' && (openingError
+                  ? <p className="sd-validation">No se pudieron traer los colores y talles de la ficha: {openingError} La escala guardada se conserva y podés editarla manualmente.</p>
+                  : hasDistributionSuggestions(openingSuggestions)
+                    ? <p className="sd-muted">Los colores y talles provienen de la ficha del artículo, igual que en el catálogo. Traerlos conserva las cantidades y combinaciones anteriores; las nuevas celdas se agregan en cero. Las unidades por variante se ingresan a mano.</p>
+                    : <p className="sd-muted">La ficha del artículo no tiene colores ni talles cargados. Completalos en Artículos o ingresalos en esta matriz.</p>)}
+                <ErrorMessage error={matrixImportError} />
                 <p className="sd-muted">Si el artículo solo tiene color o solo talle, dejá vacía la otra dimensión. Máximo 50 combinaciones.</p>
                 <div className="sd-table-scroll"><table className="sd-matrix"><thead><tr><th scope="col">Color / Talle</th>
                   {matrix.sizes.map((size, j) => <th scope="col" key={j}><div className="sd-axis"><input aria-label={`Nombre del talle ${j + 1}`} value={size} placeholder="Sin talle"

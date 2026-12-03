@@ -3,10 +3,14 @@ import { Link } from 'react-router-dom';
 import useApi from '../../hooks/useApi.js';
 import { mapDistributionScale } from '../../utils/distributionScale.js';
 
-export default function SavedDistributionScale({ variants, unitsPerBox, onLoad }) {
+export default function SavedDistributionScale({ variants, unitsPerBox, onLoad, autoLoad = false, canAutoLoad }) {
   const api = useApi();
   const sourceId = variants[0]?.sourceItemId || variants[0]?.itemId;
   const request = useRef(0);
+  const onLoadRef = useRef(onLoad);
+  onLoadRef.current = onLoad;
+  const canAutoLoadRef = useRef(canAutoLoad);
+  canAutoLoadRef.current = canAutoLoad;
   const [versions, setVersions] = useState([]);
   const [selected, setSelected] = useState('');
   const [source, setSource] = useState('');
@@ -21,10 +25,12 @@ export default function SavedDistributionScale({ variants, unitsPerBox, onLoad }
     setBusy(false);
     setError('');
     setMessage('');
+    if (autoLoad && sourceId) load({ applyCurrent: true });
     return () => { request.current += 1; };
-  }, [sourceId]);
+  }, [api, sourceId, autoLoad, unitsPerBox]);
 
-  async function load() {
+  async function load(options) {
+    const applyCurrent = options?.applyCurrent === true;
     const token = ++request.current;
     setBusy(true);
     setError('');
@@ -49,10 +55,21 @@ export default function SavedDistributionScale({ variants, unitsPerBox, onLoad }
         .filter(row => row.key !== current?.key)
         .sort((a, b) => new Date(b.at) - new Date(a.at));
       const available = [...(current ? [current] : []), ...previous];
-      if (!available.length) throw new Error('No hay una escala guardada para este artículo ni sus grupos.');
+      if (!available.length) {
+        if (applyCurrent) {
+          setVersions([]);
+          setMessage('Este artículo todavía no tiene una distribución guardada. Podés cargarla desde Parametrizar este artículo.');
+          return;
+        }
+        throw new Error('No hay una escala guardada para este artículo ni sus grupos.');
+      }
       setVersions(available);
       setSelected(available[0].key);
       setSource(effective?.source.name || target.targetName);
+      if (applyCurrent && current?.config.mode === 'scale' && canAutoLoadRef.current?.() !== false) {
+        onLoadRef.current(mapDistributionScale(current.config, variants, unitsPerBox));
+        setMessage(`Escala de ${current.source}, versión ${current.revision}, cargada. Revisá la distribución antes de aplicarla.`);
+      }
     } catch (err) {
       if (token === request.current) setError(err.message);
     } finally {
@@ -65,7 +82,7 @@ export default function SavedDistributionScale({ variants, unitsPerBox, onLoad }
     setMessage('');
     try {
       const version = versions.find(row => row.key === selected);
-      onLoad(mapDistributionScale(version?.config, variants, unitsPerBox));
+      onLoadRef.current(mapDistributionScale(version?.config, variants, unitsPerBox));
       setMessage(`Escala cargada de ${version.source}, versión ${version.revision}. Revisá las cajas antes de aplicarla.`);
     } catch (err) {
       setError(err.message);

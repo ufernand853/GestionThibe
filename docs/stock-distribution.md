@@ -8,6 +8,8 @@ La prioridad es artículo, grupo directo y luego el grupo padre más cercano que
 
 Se guardan el modo Simple, Por escala o Manual; las unidades por caja; el margen de seguridad por variante; el umbral de alerta y, para el modo Por escala, las unidades de cada combinación de color y talle. Se admite una dimensión vacía si el producto solo tiene color o solo talle. La escala debe sumar exactamente las unidades por caja y no puede repetir combinaciones. El máximo es 50 combinaciones.
 
+Al crear una configuración por artículo sin escala guardada, la matriz propone los colores y talles de la ficha usando las mismas combinaciones del catálogo online. Las celdas nuevas comienzan en cero: el contenido de la caja debe completarse antes de guardar. Una escala propia o heredada conserva sus cantidades. **Traer colores y talles** permite agregar opciones de la ficha a una matriz existente, manteniendo sus combinaciones y cantidades anteriores; si la unión supera 50 combinaciones se conserva la matriz sin cambios. Si la ficha no tiene opciones, se pueden completar manualmente.
+
 Los cambios se protegen con una revisión: dos personas que editen la misma regla no se sobrescriben silenciosamente. Cada guardado o restauración de herencia conserva una copia con fecha, usuario y revisión.
 
 ## Simulación
@@ -28,7 +30,11 @@ Antes de utilizar cajas en Simple o Por escala, deben coincidir las unidades por
 
 ## Uso en el catálogo online
 
-En **Calcular por escala de caja**, **Buscar escala guardada** obtiene la regla propia o heredada. Se puede elegir una versión anterior para una presentación anterior y cargarla con **Usar esta escala**. Los colores, talles y unidades por caja deben coincidir con el artículo del catálogo. Se conservan los IDs y SKU existentes.
+Dentro de **Stock para la tienda online** aparece **Stock actual del artículo**, incluso con un producto simple o sin cajas. La consulta y **Actualizar stock** renuevan las cajas disponibles para importar, sin cambiar las cantidades ya preparadas ni la cantidad de cajas originalmente importada al modelo. En modelos anteriores con varios orígenes se consulta una vez cada artículo físico.
+
+Al traer cajas con al menos dos variantes, **Calcular por escala de caja** queda abierto y consulta automáticamente la regla efectiva propia o heredada. Si es compatible, completa la escala y muestra las unidades calculadas por variante con las cajas registradas como cantidad inicial. El usuario debe verificar cuáles están cerradas y corresponden a la presentación. Las cantidades que se estén editando manualmente se conservan si la consulta automática termina después de la edición. Este cálculo todavía no reemplaza el saldo online: se debe pulsar **Aplicar al saldo online**.
+
+**Buscar escala guardada** permite actualizar la consulta o elegir una versión anterior y cargarla explícitamente con **Usar esta escala**. Los colores, talles y unidades por caja deben coincidir con el artículo del catálogo. Se conservan los IDs y SKU existentes.
 
 Cargar la escala completa el formulario. **Aplicar al saldo online** y el guardado del catálogo siguen el circuito existente. El cálculo usa unidades físicas por variante; el margen y el umbral de esta pantalla se usan en la simulación y no se aplican automáticamente al envío existente a Shopify.
 

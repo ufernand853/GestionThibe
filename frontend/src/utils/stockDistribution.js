@@ -15,6 +15,47 @@ export function matrixFromScale(scale = []) {
   };
 }
 
+export function hasDistributionSuggestions(suggestions = []) {
+  return suggestions.some(row => key(row.color || '') || key(row.size || ''));
+}
+
+export function matrixFromSuggestions(suggestions = []) {
+  const matrix = matrixFromScale(suggestions.map(row => ({ color: row.color || '', size: row.size || '', units: 0 })));
+  if (matrix.colors.length * matrix.sizes.length > 50) throw new Error('Los colores y talles de la ficha superan las 50 combinaciones permitidas.');
+  return matrix;
+}
+
+export function initialDistributionMatrix(config, suggestions = []) {
+  return config?.mode === 'scale' && config.scale?.length ? matrixFromScale(config.scale) : matrixFromSuggestions(suggestions);
+}
+
+export function mergeDistributionSuggestions(matrix, suggestions = []) {
+  const inferred = matrixFromSuggestions(suggestions);
+  for (const axis of ['colors', 'sizes']) {
+    if (new Set(matrix[axis].map(key)).size !== matrix[axis].length) {
+      throw new Error('Revisá los colores o talles repetidos antes de traer los datos de la ficha.');
+    }
+  }
+  const union = (existing, incoming) => {
+    const result = [...existing];
+    const keys = new Set(existing.map(key));
+    for (const value of incoming) {
+      if (!keys.has(key(value))) { result.push(value); keys.add(key(value)); }
+    }
+    return result;
+  };
+  const colors = union(matrix.colors, inferred.colors);
+  const sizes = union(matrix.sizes, inferred.sizes);
+  if (colors.length * sizes.length > 50) throw new Error('La unión de colores y talles supera las 50 combinaciones. La matriz actual se conserva.');
+  const oldColors = new Map(matrix.colors.map((value, index) => [key(value), index]));
+  const oldSizes = new Map(matrix.sizes.map((value, index) => [key(value), index]));
+  return { colors, sizes, values: colors.map(color => sizes.map(size => {
+    const i = oldColors.get(key(color));
+    const j = oldSizes.get(key(size));
+    return i !== undefined && j !== undefined ? matrix.values[i][j] : '0';
+  })) };
+}
+
 export function matrixToScale(matrix) {
   return matrix.colors.flatMap((color, i) => matrix.sizes.map((size, j) => ({
     color: color.trim().normalize('NFC'), size: size.trim().normalize('NFC'), units: Number(matrix.values[i][j])

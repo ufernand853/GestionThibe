@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import useApi from '../../hooks/useApi.js';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -6,6 +6,8 @@ import ErrorMessage from '../../components/ErrorMessage.jsx';
 import { API_ROOT_URL } from '../../utils/apiConfig.js';
 import { fileToDataUrl } from '../../utils/fileToDataUrl.js';
 import SavedDistributionScale from './SavedDistributionScale.jsx';
+import CatalogArticleStock from './CatalogArticleStock.jsx';
+import { sameCatalogVariantDraft } from '../../utils/catalogStock.js';
 
 const endpoint = '/shopify/catalog';
 const emptyModel = { code: '', title: '', variants: [], galleries: [], boxes: [] };
@@ -91,12 +93,12 @@ function VariantEditor({ model, models, update, disabled }) {
     try {
       const options = new URLSearchParams({ color: row.color, size: row.size });
       const variants = await api.get(`${endpoint}/items/${row.itemId}/opening?${options}`);
-      update(current => current === model ? ({
+      update(current => sameCatalogVariantDraft(current, model) ? ({
         ...current,
-        principal: row.item,
+        principal: current.variants.find(variant => variant.itemId === row.itemId)?.item || row.item,
         code: row.item.sku,
         variants: current.variants.flatMap(variant => variant.itemId === row.itemId
-          ? variants.map(generated => ({ ...generated, item: row.item })) : [variant]),
+          ? variants.map(generated => ({ ...generated, item: variant.item || row.item })) : [variant]),
         boxes: current.boxes.map(box => ({
           ...box, quantities: box.quantities.filter(quantity => quantity.itemId !== row.itemId)
         }))
@@ -354,8 +356,9 @@ function ExistingBoxes({ model, update }) {
 }
 
 function BoxScale({ box, variants, onApply }) {
-  const [closedBoxes, setClosedBoxes] = useState('');
+  const [closedBoxes, setClosedBoxes] = useState(() => String(box.sourceBoxes ?? ''));
   const [scale, setScale] = useState({});
+  const scaleEdited = useRef(false);
   const unitsPerBox = variants[0]?.item?.unitsPerBox;
   if (!Number.isSafeInteger(unitsPerBox) || unitsPerBox < 1 || variants.length < 2) return null;
 
@@ -368,16 +371,20 @@ function BoxScale({ box, variants, onApply }) {
     );
 
   return (
-    <details>
+    <details open>
       <summary>Calcular por escala de caja</summary>
-      <SavedDistributionScale variants={variants} unitsPerBox={unitsPerBox} onLoad={setScale} />
+      <SavedDistributionScale variants={variants} unitsPerBox={unitsPerBox} autoLoad
+        canAutoLoad={() => !scaleEdited.current} onLoad={next => {
+          scaleEdited.current = true;
+          setScale(next);
+        }} />
       <label>
         Cajas cerradas con esta escala
         <input type="number" step="any" value={closedBoxes}
           onChange={event => setClosedBoxes(event.target.value)} />
       </label>
       <table className="data-table">
-        <thead><tr><th>Color</th><th>Talle</th><th>Unidades por caja</th></tr></thead>
+        <thead><tr><th>Color</th><th>Talle</th><th>Unidades por caja</th><th>Unidades calculadas</th></tr></thead>
         <tbody>
           {variants.map(row => (
             <tr key={row.itemId}>
@@ -388,15 +395,18 @@ function BoxScale({ box, variants, onApply }) {
                   aria-label={`Unidades por caja de ${row.color}, talle ${row.size}`}
                   value={scale[row.itemId] ?? ''}
                   onChange={event => {
+                    scaleEdited.current = true;
                     const value = event.target.value;
                     setScale(current => ({ ...current, [row.itemId]: value }));
                   }} />
               </td>
+              <td>{valid ? Number(scale[row.itemId] ?? 0) * count : '—'}</td>
             </tr>
           ))}
         </tbody>
       </table>
       <p>Unidades por caja asignadas {total} de {unitsPerBox}</p>
+      {valid && <p role="status"><strong>Distribución calculada: {total * count} unidades</strong> en {count} caja(s). Revisá las filas antes de aplicar al saldo online.</p>}
       <button type="button" className="secondary-button" disabled={!valid} onClick={() => {
         onApply(distribution.map(row => ({ ...row, units: row.units * count })));
       }}>Aplicar al saldo online</button>
@@ -440,6 +450,7 @@ function BoxEditor({ model, update }) {
     <section className="catalog-stock">
       <h3>Stock para la tienda online</h3>
       <p><strong>Solo cambia el saldo online.</strong> El stock de Artículos y de las sucursales queda igual.</p>
+      <CatalogArticleStock model={model} update={update} />
       {missingOptions ? (
         <p><a href="#catalogo-variantes">Revisá las opciones de las variantes</a>. Si usás color o talle, completalo en todas las filas.</p>
       ) : null}
