@@ -16,7 +16,15 @@ Los cambios se protegen con una revisión: dos personas que editen la misma regl
 - Por escala: cajas cerradas × unidades de esa variante por caja + sueltas de esa variante.
 - Manual: solo unidades contadas por variante; las cajas cerradas no generan disponibilidad. Una variante sin contar queda en cero.
 
-La cantidad publicable simulada es `max(0, unidades calculadas - margen)`. Se muestra alerta si esa cantidad es menor o igual al umbral configurado. El simulador usa cantidades ingresadas por el usuario; no lee ni modifica stock real.
+La cantidad publicable simulada es `max(0, unidades calculadas - margen)`. Se muestra alerta si esa cantidad es menor o igual al umbral configurado. El simulador usa cantidades de prueba, que se pueden ingresar a mano o traer del stock del artículo. Simular no modifica stock real.
+
+## Stock actual por artículo
+
+Al elegir un artículo aparece su stock registrado por ubicación: cajas, unidades sueltas y equivalente en unidades cuando la ficha tiene unidades por caja. La consulta es independiente de la regla: también se puede revisar un artículo que todavía no tenga distribución configurada. **Actualizar stock** consulta nuevamente sin descartar la edición de parámetros ni las cantidades ya ingresadas en el simulador.
+
+**Usar stock de [depósito]** reemplaza las cantidades de prueba con las de ese depósito. Solo se pueden usar depósitos activos que no sean locales; los locales, ubicaciones externas, inactivas o desconocidas se muestran como información. En Simple se traen cajas y sueltas. En Por escala se traen las cajas, y las sueltas agregadas quedan como referencia para contarlas por color y talle. En Manual se muestran las cajas pendientes de contar, sin asignar cantidades ni marcar variantes como contadas.
+
+Antes de utilizar cajas en Simple o Por escala, deben coincidir las unidades por caja de la ficha y de la regla. Si ese dato falta o difiere, hay que revisar la presentación. El stock registrado no distingue cajas abiertas y cerradas ni lotes: el usuario debe verificar que las cajas que va a simular estén cerradas y correspondan a la escala elegida. Las solicitudes pendientes todavía no descontadas no se restan de esta consulta; las cantidades registradas no representan un saldo disponible con reservas descontadas.
 
 ## Uso en el catálogo online
 
@@ -33,6 +41,7 @@ Consultar y simular requieren `items.read`. Guardar o volver a heredar requiere 
 ## API
 
 - `GET /api/stock-distribution/groups/:id` y `GET /api/stock-distribution/items/:id`: configuración propia, heredada, efectiva e historial.
+- `GET /api/stock-distribution/items/:id/stock`: stock registrado del artículo por ubicación, presentación de la ficha y momento de consulta.
 - `PUT /api/stock-distribution/:scope/:id`: `{config, expectedRevision}`.
 - `POST /api/stock-distribution/:scope/:id/reset`: `{expectedRevision}`.
 - `POST /api/stock-distribution/preview`: `{config, closedBoxes, looseUnits}`.

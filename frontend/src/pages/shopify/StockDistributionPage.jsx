@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import useApi from '../../hooks/useApi.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
+import ArticleDistributionStock from './ArticleDistributionStock.jsx';
 import { formatDateTime24 } from '../../utils/dateTime.js';
 import { buildDistributionConfig, distributionFormError, distributionModes, matrixFromScale } from '../../utils/stockDistribution.js';
 import './StockDistributionPage.css';
@@ -57,6 +58,7 @@ export default function StockDistributionPage() {
   const [closedBoxes, setClosedBoxes] = useState('0');
   const [looseUnits, setLooseUnits] = useState({});
   const [manualRows, setManualRows] = useState([{ color: '', size: '', units: '0', counted: false }]);
+  const [stockSource, setStockSource] = useState(null);
   const [preview, setPreview] = useState(null);
   const [previewError, setPreviewError] = useState('');
   const [previewing, setPreviewing] = useState(false);
@@ -75,6 +77,7 @@ export default function StockDistributionPage() {
   }
 
   function loadForm(config) {
+    setStockSource(null);
     setForm(config ? {
       mode: config.mode, unitsPerBox: String(config.unitsPerBox),
       safetyStock: String(config.safetyStock), lowStockThreshold: String(config.lowStockThreshold)
@@ -121,6 +124,9 @@ export default function StockDistributionPage() {
     const request = ++recordRequest.current;
     invalidatePreview();
     setClosedBoxes('0');
+    setLooseUnits({});
+    setManualRows([{ color: '', size: '', units: '0', counted: false }]);
+    setStockSource(null);
     setRecord(null);
     setEditing(false);
     setError('');
@@ -135,12 +141,14 @@ export default function StockDistributionPage() {
   }, [api, canRead, target]);
 
   function changeField(field, value) {
+    setStockSource(null);
     setForm(current => ({ ...current, [field]: value }));
     setSuccess('');
     invalidatePreview();
   }
 
   function changeMatrix(next) {
+    setStockSource(null);
     setMatrix(next);
     setSuccess('');
     invalidatePreview();
@@ -227,6 +235,17 @@ export default function StockDistributionPage() {
     : [{ color: '', size: '' }];
   const readOnly = !canWrite || !editing || saving;
   const hasConfig = Boolean(record?.effective || editing);
+  const currentStockConfig = scope === 'items' && record?.targetId === itemId && hasConfig && !loading && !validationError
+    ? buildDistributionConfig(form, matrix) : null;
+
+  function useCurrentStock(imported) {
+    if (saving || !currentStockConfig || scope !== 'items' || imported.source.itemId !== itemId) return;
+    invalidatePreview();
+    setClosedBoxes(imported.closedBoxes);
+    setLooseUnits(imported.looseUnits);
+    setManualRows(imported.manualRows);
+    setStockSource(imported.source);
+  }
 
   if (!canRead) return <ErrorMessage error="No tiene permisos para consultar la distribución de stock." />;
 
@@ -266,6 +285,9 @@ export default function StockDistributionPage() {
         </>}
         <ErrorMessage error={listError} />
       </section>
+
+      {scope === 'items' && itemId && <ArticleDistributionStock key={itemId} itemId={itemId}
+        config={currentStockConfig} disabled={saving} onUseStock={useCurrentStock} />}
 
       <ErrorMessage error={error} />
       {success && <div className="success-message" role="status">{success}</div>}
@@ -346,6 +368,12 @@ export default function StockDistributionPage() {
           {form.mode === 'manual' && <div className="sd-actions"><button type="button" className="secondary-button" disabled={manualRows.length >= 50} onClick={() => {
             setManualRows(current => [...current, { color: '', size: '', units: '0', counted: false }]); invalidatePreview();
           }}>Agregar variante</button><span className="sd-muted">Una variante sin contar se muestra con disponibilidad cero.</span></div>}
+          {stockSource && <div className="sd-stock-source" role="status">
+            <strong>Base tomada de {stockSource.locationName}</strong><span>Consulta: {formatDateTime24(stockSource.readAt)}. Se reemplazaron las cantidades de prueba; podés ajustarlas para simular.</span>
+            <span>Verificá que las {stockSource.boxes} cajas registradas sigan cerradas y correspondan a esta escala y lote.</span>
+            {stockSource.unassignedUnits > 0 && <span className="sd-stock-pending">Sueltas pendientes de conteo por variante al cargar: {stockSource.unassignedUnits}. Ingresalas en las filas correspondientes; no se asignaron automáticamente.</span>}
+            {stockSource.manual && <span>Modo Manual: las cajas copiadas solo avisan que hay cajas sin contar. Ninguna variante se marcó como contada.</span>}
+          </div>}
           <div className="sd-actions"><button type="button" onClick={simulate} disabled={Boolean(validationError) || previewing}>{previewing ? 'Calculando…' : 'Simular distribución'}</button></div>
           <ErrorMessage error={previewError} />
           {preview && <div className="sd-results" aria-live="polite"><div className="sd-result-total"><span>Total calculado <strong>{preview.totalUnits}</strong></span><span>Publicable con margen <strong>{preview.totalAvailable}</strong></span></div>

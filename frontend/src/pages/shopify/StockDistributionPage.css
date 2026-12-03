@@ -44,6 +44,12 @@
 .stock-distribution .sd-empty { padding: 2rem; text-align: center; color: #64748b; }
 .stock-distribution input[type=checkbox] { width: 1.1rem; height: 1.1rem; }
 .stock-distribution details summary { cursor: pointer; color: #2563eb; }
+.stock-distribution .sd-stock-date { color: #475569; font-size: .85rem; }
+.stock-distribution .sd-location-type { display: inline-block; padding: .25rem .45rem; border-radius: 4px; background: #eef2f7; color: #475569; font-size: .8rem; white-space: nowrap; }
+.stock-distribution .sd-stock-cell-note { display: block; max-width: 310px; margin-top: .35rem; font-size: .8rem; color: #64748b; line-height: 1.45; }
+.stock-distribution .sd-stock-footnote { font-size: .85rem; line-height: 1.55; color: #526278; margin-bottom: 0; }
+.stock-distribution .sd-stock-source { display: flex; flex-direction: column; gap: .45rem; margin-top: 1rem; padding: 1rem; border-left: 4px solid #5b7da5; border-radius: 5px; background: #f0f6fc; color: #344a63; font-size: .9rem; line-height: 1.5; }
+.stock-distribution .sd-stock-pending { color: #92400e; }
 @media (max-width: 720px) {
   .stock-distribution .sd-heading, .stock-distribution .sd-section-title { flex-direction: column; }
   .stock-distribution .sd-fields { grid-template-columns: 1fr; }

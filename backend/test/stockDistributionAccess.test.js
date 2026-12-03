@@ -7,7 +7,7 @@ function route(path, method) {
 }
 
 test('lectura y simulación exigen items.read, sin conceder escritura', () => {
-  for (const [path, method] of [['/:scope/:id', 'get'], ['/preview', 'post']]) {
+  for (const [path, method] of [['/:scope/:id', 'get'], ['/items/:id/stock', 'get'], ['/preview', 'post']]) {
     const middleware = route(path, method).stack[0].handle;
     assert.throws(() => middleware({}, {}, () => {}), error => error.statusCode === 401);
     assert.throws(() => middleware({ user: { permissions: ['items.write'] } }, {}, () => {}), error => error.statusCode === 403);

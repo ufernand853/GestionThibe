@@ -2,6 +2,7 @@ const express = require('express');
 const asyncHandler = require('../utils/asyncHandler');
 const { requirePermission, requireQuantityModification } = require('../middlewares/auth');
 const { recordAuditEvent } = require('../services/auditService');
+const { getDistributionStock } = require('../services/distributionStockService');
 const {
   getDistributionForTarget,
   normalizeDistributionConfig,
@@ -15,6 +16,10 @@ const write = requirePermission('items.write');
 
 router.post('/preview', read, asyncHandler(async (req, res) => {
   res.json(previewDistribution(req.body));
+}));
+
+router.get('/items/:id/stock', read, asyncHandler(async (req, res) => {
+  res.json(await getDistributionStock(req.params.id));
 }));
 
 router.get('/:scope/:id', read, asyncHandler(async (req, res) => {
