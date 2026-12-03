@@ -236,12 +236,6 @@ export default function StockDistributionPage() {
         : matrix.values.map(row => row.filter((_, i) => i !== index)) });
   }
 
-  function loadExample() {
-    setForm(current => ({ ...current, mode: 'scale', unitsPerBox: '48' }));
-    changeMatrix({ colors: ['Negro', 'Gris', 'Azul', 'Celeste'], sizes: ['30', '32', '34', '36', '38', '40'],
-      values: Array.from({ length: 4 }, () => ['2', '2', '3', '2', '2', '1']) });
-  }
-
   async function save(event) {
     event.preventDefault();
     if (!canWrite || !editing || !record || validationError) return;
@@ -414,7 +408,7 @@ export default function StockDistributionPage() {
                 <div className="sd-actions"><button type="button" className="secondary-button" onClick={() => addAxis('colors')} disabled={(matrix.colors.length + 1) * matrix.sizes.length > 50}>Agregar color</button>
                   <button type="button" className="secondary-button" onClick={() => addAxis('sizes')} disabled={(matrix.sizes.length + 1) * matrix.colors.length > 50}>Agregar talle</button>
                   {scope === 'items' && hasDistributionSuggestions(openingSuggestions) && <button type="button" className="secondary-button" onClick={bringArticleOptions}>Traer colores y talles</button>}
-                  <button type="button" className="secondary-button" onClick={loadExample}>Cargar ejemplo FY01</button></div>
+                </div>
                 {scope === 'items' && hasDistributionSuggestions(openingSuggestions) && <p className="sd-muted">Los colores y talles provienen de la ficha del artículo, igual que en el catálogo. Traerlos conserva las cantidades y combinaciones anteriores; las nuevas celdas se agregan en cero. Las unidades por variante se ingresan a mano.</p>}
                 <ErrorMessage error={matrixImportError} />
                 <p className="sd-muted">Si el artículo solo tiene color o solo talle, dejá vacía la otra dimensión. Máximo 50 combinaciones.</p>
