@@ -179,11 +179,12 @@ test('sincroniza un borrador con SKU intactos, cero explícito y fotos compartid
 test('trae las cajas por ubicación con sus unidades por caja e ignora las unidades sueltas', () => {
   const locationId = 'cccccccccccccccccccccccc';
   const item = { unitsPerBox: 12, stock: { [locationId]: { boxes: 3, units: 4 }, [mediumId]: 10 } };
-  assert.deepEqual(getExistingBoxStock(item, new Map([[locationId, 'Depósito']])), [
+  const locations = new Map([[locationId, { name: 'Depósito', type: 'warehouse', status: 'active' }]]);
+  assert.deepEqual(getExistingBoxStock(item, locations), [
     { locationId, locationName: 'Depósito', boxes: 3, unitsPerBox: 12 }
   ]);
   item.unitsPerBox = null;
-  assert.equal(getExistingBoxStock(item)[0].unitsPerBox, null);
+  assert.equal(getExistingBoxStock(item, locations)[0].unitsPerBox, null);
 });
 
 test('identifica las cajas importadas aunque su saldo llegue a cero y rechaza importar dos veces el mismo origen', () => {
@@ -254,9 +255,10 @@ test('abre un SKU mixto en combinaciones estables y reparte el saldo sin tocar e
   assert.equal(getVariantSku(model.variants[0], item), variants[0].sku);
   assert.deepEqual([...getCatalogAvailability(model).values()], [5, 7]);
   const sources = new Map([[mediumId, item]]);
-  validateOpeningStock(model, sources);
-  model.boxes[0].quantities[1].units = 8;
-  assert.throws(() => validateOpeningStock(model, sources), /suma 13 unidades y hay 12/);
+  const locations = new Map([[locationId, { name: 'Depósito', type: 'warehouse', status: 'active' }]]);
+  validateOpeningStock(model, sources, locations);
+  model.boxes[0].quantities[1].units = 11;
+  assert.throws(() => validateOpeningStock(model, sources, locations), /suma 16 unidades y hay 15 unidades disponibles en Depósito/);
   assert.equal(item.stock[locationId].boxes, 1);
   assert.equal(item.stock[locationId].units, 3);
 });

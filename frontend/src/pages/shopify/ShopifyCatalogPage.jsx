@@ -7,7 +7,8 @@ import { API_ROOT_URL } from '../../utils/apiConfig.js';
 import { fileToDataUrl } from '../../utils/fileToDataUrl.js';
 import SavedDistributionScale from './SavedDistributionScale.jsx';
 import CatalogArticleStock from './CatalogArticleStock.jsx';
-import { sameCatalogVariantDraft } from '../../utils/catalogStock.js';
+import { sameCatalogVariantDraft, catalogStockRows, catalogAssignedUnits, catalogStockBudget,
+  catalogStockBudgetErrors, importCatalogStock, changeCatalogStockOrigin } from '../../utils/catalogStock.js';
 
 const endpoint = '/shopify/catalog';
 const emptyModel = { code: '', title: '', variants: [], galleries: [], boxes: [] };
@@ -297,52 +298,40 @@ function GalleryEditor({ model, update, onReading }) {
 
 const maxBoxUnits = 1000000;
 
-function ExistingBoxes({ model, update }) {
-  const stockSources = new Map(model.variants.map(variant => [variant.sourceItemId || variant.itemId, variant]));
-  const rows = [...stockSources.entries()].flatMap(([sourceId, variant]) => (variant.item?.boxStock || []).map(stock => {
-    const sourceKey = sourceId + ':' + stock.locationId;
-    const hasMixedAttributes = [variant.size, variant.color].some(value => splitOptions(value).length > 1);
-    const estimate = stock.boxes * stock.unitsPerBox;
-    const units = !variant.sourceItemId && !hasMixedAttributes && stock.unitsPerBox && estimate <= maxBoxUnits ? estimate : null;
-    return { variant, stock, sourceId, sourceKey, units };
-  }));
+function ExistingStock({ model, update }) {
+  const [error, setError] = useState('');
+  const rows = catalogStockRows(model);
 
-  function importBoxes({ variant, stock, sourceKey, units }) {
-    update(current => {
-      if (current.boxes.some(box => box.sourceKey === sourceKey)) return current;
-      return {
-        ...current,
-        boxes: [...current.boxes, {
-          label: (variant.item.sku + ' · ' + stock.locationName).slice(0, 100),
-          opened: false,
-          sourceKey,
-          sourceBoxes: stock.boxes,
-          quantities: units === null ? [] : [{ itemId: variant.itemId, units }]
-        }]
-      };
-    });
+  function bringStock(sourceKey) {
+    setError('');
+    try {
+      const next = importCatalogStock(model, sourceKey);
+      update(current => current === model ? next : current);
+    } catch (err) { setError(err.message); }
   }
 
-  if (!rows.length) return <p className="muted-text">Los SKU vinculados no tienen cajas registradas.</p>;
+  if (!rows.length) return <p className="muted-text">Los SKU vinculados no tienen stock registrado en ubicaciones activas.</p>;
   return (
     <div className="table-responsive">
+      <ErrorMessage error={error} />
       <table className="data-table">
-        <thead><tr><th>SKU</th><th>Ubicación</th><th>Cajas cargadas</th><th>Unidades por caja</th><th>Acción</th></tr></thead>
+        <thead><tr><th>SKU</th><th>Ubicación</th><th>Cajas registradas</th><th>Unidades sueltas</th><th>Total disponible</th><th>Asignadas de este origen</th><th>Acción</th></tr></thead>
         <tbody>
           {rows.map(row => {
             const imported = model.boxes.some(box => box.sourceKey === row.sourceKey);
-            const hasManualCount = model.boxes.some(box => !box.sourceKey &&
-              box.quantities.some(quantity => quantity.units > 0 && model.variants.some(variant => variant.itemId === quantity.itemId && (variant.sourceItemId || variant.itemId) === row.sourceId)));
+            const assigned = model.boxes.filter(box => box.sourceKey === row.sourceKey).reduce((sum, box) => sum + catalogAssignedUnits(box), 0);
             return (
               <tr key={row.sourceKey}>
-                <td>{row.variant.item.sku}</td>
-                <td>{row.stock.locationName}</td>
+                <td>{row.item?.sku || row.item?.code}</td>
+                <td>{row.stock.locationName}{row.stock.isLocal ? ' · Local' : ''}</td>
                 <td>{row.stock.boxes}</td>
-                <td>{row.stock.unitsPerBox ?? 'Sin dato'}</td>
+                <td>{row.stock.units}</td>
+                <td>{row.stock.availableUnits}{row.stock.boxes > 0 && !row.stock.boxesConvertible && <p className="muted-text">Las cajas no tienen conversión válida; se pueden usar solo las unidades sueltas.</p>}</td>
+                <td>{assigned}</td>
                 <td>
-                  {imported ? 'Traídas al modelo' : hasManualCount ? 'Revisá el conteo manual de este SKU antes de traer las cajas' : (
-                    <button type="button" className="secondary-button" onClick={() => importBoxes(row)}>
-                      {row.units === null ? 'Traer y repartir unidades' : 'Traer cajas'}
+                  {imported ? 'Stock incorporado al modelo' : (
+                    <button type="button" className="secondary-button" disabled={row.stock.availableUnits <= 0} onClick={() => bringStock(row.sourceKey)}>
+                      Traer stock de {row.stock.locationName}
                     </button>
               )}
                 </td>
@@ -360,7 +349,7 @@ function BoxScale({ box, variants, onApply }) {
   const [scale, setScale] = useState({});
   const scaleEdited = useRef(false);
   const unitsPerBox = variants[0]?.item?.unitsPerBox;
-  if (!Number.isSafeInteger(unitsPerBox) || unitsPerBox < 1 || variants.length < 2) return null;
+  if (!Number.isSafeInteger(box.sourceBoxes) || box.sourceBoxes < 1 || !Number.isSafeInteger(unitsPerBox) || unitsPerBox < 1 || variants.length < 2) return null;
 
   const distribution = variants.map(row => ({ itemId: row.itemId, units: Number(scale[row.itemId] ?? 0) }));
   const total = distribution.reduce((sum, row) => sum + row.units, 0);
@@ -416,17 +405,15 @@ function BoxScale({ box, variants, onApply }) {
 }
 
 function BoxEditor({ model, update }) {
+  const [originError, setOriginError] = useState('');
   const missingOptions = ['color', 'size'].some(field =>
     model.variants.some(row => row[field].trim()) && model.variants.some(row => !row[field].trim())
   );
   const assigned = model.boxes.reduce((total, box) => total + box.quantities.reduce((sum, row) => sum + row.units, 0), 0);
-  const hasSourceBoxes = model.variants.some(row => row.item?.boxStock?.length);
+  const stockRows = catalogStockRows(model);
+  const hasSourceStock = stockRows.length > 0;
   const hasManualCount = model.boxes.some(box => !box.sourceKey);
-  const importedSources = new Set(model.boxes.filter(box => box.sourceKey).map(box => box.sourceKey.split(':')[0]));
-  const manualVariants = model.variants.filter(row =>
-    !importedSources.has(row.sourceItemId || row.itemId) &&
-    (!row.sourceItemId || !row.item?.unitsPerBox || row.item?.boxStock?.length)
-  );
+  const manualVariants = model.variants;
   const canCountManually = manualVariants.length > 0;
 
   function changeUnits(index, itemId, value) {
@@ -446,6 +433,14 @@ function BoxEditor({ model, update }) {
     });
   }
 
+  function changeOrigin(index, sourceKey) {
+    setOriginError('');
+    try {
+      const next = changeCatalogStockOrigin(model, index, sourceKey);
+      update(current => current === model ? next : current);
+    } catch (err) { setOriginError(err.message); }
+  }
+
   return (
     <section className="catalog-stock">
       <h3>Stock para la tienda online</h3>
@@ -454,29 +449,49 @@ function BoxEditor({ model, update }) {
       {missingOptions ? (
         <p><a href="#catalogo-variantes">Revisá las opciones de las variantes</a>. Si usás color o talle, completalo en todas las filas.</p>
       ) : null}
-      {hasSourceBoxes ? (
+      {hasSourceStock ? (
         <>
-          <h4>Cajas registradas en GestionThibe</h4>
-          <p className="muted-text">Elegí la ubicación que querés usar como respaldo y traé sus cajas al modelo.</p>
-          <ExistingBoxes model={model} update={update} />
+          <h4>Stock registrado en GestionThibe</h4>
+          <p className="muted-text">Elegí el origen del stock: podés usar cajas y unidades sueltas de depósitos o locales activos. Las cantidades de cada origen se controlan por separado.</p>
+          <ExistingStock model={model} update={update} />
         </>
       ) : model.variants.length > 0 && (
         <p className="muted-text">
-          Estos SKU no tienen cajas registradas. Podés guardar el modelo con stock cero.{' '}
-          {canCountManually ? 'Si ya contaste unidades para la web, usá Cargar unidades contadas.' : 'Para asignar unidades a estas variantes, primero registrá las cajas del SKU principal en GestionThibe.'}
+          Estos SKU no tienen stock registrado en ubicaciones activas. Podés guardar el modelo con stock cero.{' '}
+          {canCountManually && 'Si ya contaste unidades para la web, usá Cargar unidades contadas; al guardar se valida el stock actual del artículo.'}
         </p>
       )}
 
       <h4>Unidades asignadas a la web · {assigned}</h4>
+      <ErrorMessage error={originError} />
       {model.boxes.length > 0 && <p className="muted-text">Ingresá el total de unidades que querés ofrecer de cada variante. Si trajiste dos cajas de 12 y quedan 18 unidades, ingresá 18. Dejá 0 para las variantes que estén agotadas.</p>}
       {model.boxes.map((box, index) => {
+        const budget = box.sourceKey ? catalogStockBudget(model, box, stockRows) : null;
+        const sourceId = box.sourceKey?.split(':')[0];
+        const originOptions = stockRows.filter(row => row.sourceId === sourceId);
         const variants = box.sourceKey
           ? model.variants.filter(row => box.sourceKey.startsWith((row.sourceItemId || row.itemId) + ':'))
           : model.variants.filter(row => manualVariants.includes(row) || box.quantities.some(quantity => quantity.itemId === row.itemId && quantity.units > 0));
         return (
-          <fieldset key={box.sourceKey || index}>
-            <legend>{box.label}{box.sourceKey ? ` · ${box.sourceBoxes} caja(s) registradas` : ''}</legend>
-            {box.sourceKey && !missingOptions && <BoxScale box={box} variants={variants} onApply={quantities => {
+          <fieldset key={index}>
+            <legend>{box.label}{box.sourceKey ? box.sourceBoxes > 0
+              ? ` · ${box.sourceBoxes} caja(s) y ${box.sourceUnits || 0} unidad(es) suelta(s) al incorporar`
+              : ` · ${box.sourceUnits || 0} unidad(es) suelta(s) al incorporar` : ''}</legend>
+            {box.sourceKey && <>
+              <label>Origen del stock
+                <select value={box.sourceKey} onChange={event => changeOrigin(index, event.target.value)} aria-label={`Origen del stock de ${box.label}`}>
+                  {!originOptions.some(row => row.sourceKey === box.sourceKey) && <option value={box.sourceKey}>{box.label} · origen sin stock disponible</option>}
+                  {originOptions.map(row => <option key={row.sourceKey} value={row.sourceKey} disabled={row.stock.availableUnits <= 0 || model.boxes.some((entry, position) => position !== index && entry.sourceKey === row.sourceKey)}>
+                    {row.stock.locationName} · {row.stock.availableUnits} unidades disponibles
+                  </option>)}
+                </select>
+              </label>
+              <p>Asignadas de este origen: <strong>{budget.assigned}</strong> de <strong>{budget.availableUnits}</strong> unidades disponibles actualmente.</p>
+              {budget.exceeded && <ErrorMessage error={`Asignaste ${budget.assigned} unidades y este origen tiene ${budget.availableUnits}. Elegí otro origen o ajustá las cantidades. Los valores ingresados se conservan.`} />}
+              {(!box.sourceBoxes || box.sourceBoxes <= 0) && <p className="muted-text">Repartí las unidades disponibles entre las variantes según el conteo real. Las unidades sueltas no se distribuyen automáticamente por escala.</p>}
+              {budget.source?.stock.boxes > 0 && !budget.source.stock.boxesConvertible && <p className="muted-text">Las cajas de este origen no tienen conversión válida; el presupuesto incluye solo unidades sueltas.</p>}
+            </>}
+            {box.sourceKey && box.sourceBoxes > 0 && !missingOptions && <BoxScale key={`${box.sourceKey}:${box.sourceBoxes}`} box={box} variants={variants} onApply={quantities => {
               update(current => ({
                 ...current,
                 boxes: current.boxes.map((entry, position) => position === index ? { ...entry, quantities } : entry)
@@ -509,7 +524,7 @@ function BoxEditor({ model, update }) {
                 </tbody>
               </table>
             </div>
-            {(box.sourceKey || box.opened) && (
+            {((box.sourceKey && box.sourceBoxes > 0) || box.opened) && (
               <details>
                 <summary>Detalles de las cajas</summary>
                 <label>
@@ -701,6 +716,8 @@ export default function ShopifyCatalogPage() {
   async function save(event) {
     event.preventDefault();
     if (readingPhoto) return;
+    const budgetErrors = catalogStockBudgetErrors(editing);
+    if (budgetErrors.length) { setError(budgetErrors.join(' ')); setMessage(''); return; }
     setBusy(true);
     setError('');
     setMessage('');

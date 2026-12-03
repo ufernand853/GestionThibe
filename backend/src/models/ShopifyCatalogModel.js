@@ -12,6 +12,7 @@ const boxSchema = new Schema({
   opened: { type: Boolean, default: false },
   sourceKey: String,
   sourceBoxes: Number,
+  sourceUnits: { type: Number, min: 0 },
   quantities: [{ _id: false, itemId: Schema.Types.ObjectId, units: Number }]
 }, { _id: false });
 

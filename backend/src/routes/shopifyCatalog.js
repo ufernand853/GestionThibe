@@ -11,7 +11,7 @@ const { HttpError } = require('../utils/errors');
 const asyncHandler = require('../utils/asyncHandler');
 const { recordAuditEvent } = require('../services/auditService');
 const { getShopifyAuthStatus } = require('../services/shopifyAuthService');
-const { normalizeCatalogInput, getCatalogAvailability, getExistingBoxStock, getVariantSku, suggestOpening, validateOpeningStock, validateSingleProduct } = require('../services/shopifyCatalogService');
+const { normalizeCatalogInput, getCatalogAvailability, getCatalogStock, getExistingBoxStock, getVariantSku, suggestOpening, validateOpeningStock, validateSingleProduct } = require('../services/shopifyCatalogService');
 const { listDraftLocations, syncCatalogDraft } = require('../services/shopifyCatalogDraftService');
 const { getLinkedProductId } = require('../services/shopifyCatalogLinkService');
 
@@ -30,6 +30,7 @@ function serializeItem(item, locations) {
     description: item.description,
     attributes: item.attributes || {},
     images: item.images || [],
+    stockSources: getCatalogStock(item, locations),
     boxStock: getExistingBoxStock(item, locations),
     unitsPerBox: item.unitsPerBox ?? null,
     price: item.pDecimal,
@@ -97,20 +98,22 @@ async function findModel(id) {
   return model;
 }
 
-async function loadLocationNames(items) {
+async function loadLocations(items) {
   const ids = new Set();
   for (const item of items) {
-    for (const id of Object.keys(item.stock || {})) {
-      if (idPattern.test(id)) ids.add(id);
+    const keys = item.stock instanceof Map ? item.stock.keys() : Object.keys(item.stock || {});
+    for (const key of keys) {
+      const id = String(key);
+      if (idPattern.test(id)) ids.add(id.toLowerCase());
     }
   }
   if (!ids.size) return new Map();
-  const locations = await Location.find({ _id: { $in: [...ids] } }).select('name').lean();
-  return new Map(locations.map(location => [String(location._id), location.name]));
+  const locations = await Location.find({ _id: { $in: [...ids] } }).select('name type isLocal status').lean();
+  return new Map(locations.map(location => [String(location._id), location]));
 }
 
 async function sendModel(res, model, items, status = 200) {
-  res.status(status).json(serializeModel(model, items, await loadLocationNames(items.values())));
+  res.status(status).json(serializeModel(model, items, await loadLocations(items.values())));
 }
 
 router.post('/images', write, asyncHandler(async (req, res) => {
@@ -147,7 +150,7 @@ router.get('/items', read, asyncHandler(async (req, res) => {
     return res.json([]);
   }
   const items = await Item.find(filter).select(itemFields).sort({ code: 1 }).limit(20).lean();
-  const locations = await loadLocationNames(items);
+  const locations = await loadLocations(items);
   res.json(items.map(item => serializeItem(item, locations)));
 }));
 
@@ -164,7 +167,7 @@ router.get('/models', read, asyncHandler(async (req, res) => {
   const filter = idPattern.test(itemId) ? { $or: [{ 'variants.itemId': itemId }, { principalItemId: itemId }] } : {};
   const models = await ShopifyCatalogModel.find(filter).sort({ title: 1 }).lean();
   const items = await loadItems(models.flatMap(model => model.variants), models.map(model => model.principalItemId));
-  const locations = await loadLocationNames(items.values());
+  const locations = await loadLocations(items.values());
   res.json(models.map(model => serializeModel(model, items, locations)));
 }));
 
@@ -192,7 +195,7 @@ async function saveModel(req, res) {
   if (conflict) throw new HttpError(409, 'Uno de los SKU ya pertenece a otro modelo online.');
   input.claimedItemIds = claimedItemIds;
   validateItems(input.variants, items, input.principalItemId);
-  validateOpeningStock(input, items);
+  validateOpeningStock(input, items, await loadLocations(items.values()));
   const updatedBy = req.user?.username || 'Desconocido';
   let saved;
   try {
@@ -274,7 +277,7 @@ router.post('/models/:id/sync-draft', write, asyncHandler(async (req, res) => {
     }
     const items = await loadItems(model.variants, [model.principalItemId]);
     validateItems(model.variants, items, model.principalItemId);
-    validateOpeningStock(model, items);
+    validateOpeningStock(model, items, await loadLocations(items.values()));
     const productId = await syncCatalogDraft(model, items, undefined, {
       selectedLocationId: req.body?.locationId,
       confirmedVariantIds: req.body?.confirmedVariantIds,

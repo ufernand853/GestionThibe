@@ -32,7 +32,15 @@ Antes de utilizar cajas en Simple o Por escala, deben coincidir las unidades por
 
 ## Uso en el catálogo online
 
-Dentro de **Stock para la tienda online** aparece **Stock actual del artículo**, incluso con un producto simple o sin cajas. La consulta y **Actualizar stock** renuevan las cajas disponibles para importar, sin cambiar las cantidades ya preparadas ni la cantidad de cajas originalmente importada al modelo. En modelos anteriores con varios orígenes se consulta una vez cada artículo físico.
+Dentro de **Stock para la tienda online** aparece **Stock actual del artículo**, incluso con un producto simple o sin cajas. La consulta y **Actualizar stock** renuevan las existencias disponibles para importar, sin cambiar las cantidades ya preparadas ni el origen elegido. En modelos anteriores con varios orígenes se consulta una vez cada artículo físico.
+
+### Existencias de locales y unidades sueltas
+
+El catálogo admite stock de depósitos y locales activos, tanto cajas como unidades sueltas. **Traer stock de [ubicación]** permite usar un origen que tenga únicamente unidades; no necesita cajas ni una escala por caja para cargar cantidades por variante. En cada origen se muestran cajas, sueltas y el total conocido disponible. Si falta la presentación de una caja, sus unidades no se infieren: se pueden usar las sueltas registradas.
+
+**Origen del stock** permite cambiar la ubicación que respalda un reparto conservando las cantidades ingresadas por color y talle. Por ejemplo, un reparto de 400 unidades puede respaldarse con un local que tenga 579 sueltas, aunque un depósito tenga solo 288 unidades en cajas. La asignación al depósito con 288 sigue limitada a ese saldo: cambiar el origen es una acción explícita. Un mismo artículo y ubicación no se pueden importar dos veces.
+
+La validación al guardar y enviar usa el stock actual de cada ubicación, contando cajas convertibles más sueltas una sola vez. También controla el total del artículo incluyendo conteos manuales anteriores sin origen. Las existencias de otros locales no aumentan el presupuesto de una ubicación seleccionada. Los locales y depósitos inactivos o eliminados no respaldan nuevas cantidades. Consultar y repartir no descuenta stock físico.
 
 Al traer cajas con al menos dos variantes, **Calcular por escala de caja** queda abierto y consulta automáticamente la regla efectiva propia o heredada. Si es compatible, completa la escala y muestra las unidades calculadas por variante con las cajas registradas como cantidad inicial. El usuario debe verificar cuáles están cerradas y corresponden a la presentación. Las cantidades que se estén editando manualmente se conservan si la consulta automática termina después de la edición. Este cálculo todavía no reemplaza el saldo online: se debe pulsar **Aplicar al saldo online**.
 

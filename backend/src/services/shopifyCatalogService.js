@@ -79,22 +79,50 @@ function validateSingleProduct(input, previous) {
   }
 }
 
-function validateOpeningStock(model, items) {
-  const sourceIds = new Map(model.variants.filter(row => row.sourceItemId).map(row => [String(row.itemId), String(row.sourceItemId)]));
+function validateOpeningStock(model, items, locations = new Map()) {
+  const sourceIds = new Map(model.variants.map(row => [String(row.itemId), String(row.sourceItemId || row.itemId)]));
+  const stockByItem = new Map();
+  for (const sourceId of new Set(sourceIds.values())) {
+    const item = items.get(sourceId);
+    if (!item) invalid('Hay artículos inexistentes en el reparto.');
+    stockByItem.set(sourceId, getCatalogStock(item, locations));
+  }
   const totals = new Map();
+  const seenSources = new Set();
   for (const box of model.boxes) {
+    let sourceItemId;
+    let sourceLocationId;
+    let assignedToSource = 0;
+    if (box.sourceKey != null) {
+      const key = String(box.sourceKey).toLowerCase();
+      if (!/^[a-f\d]{24}:[a-f\d]{24}$/.test(key) || seenSources.has(key)) {
+        invalid('Revisá los orígenes importados: cada SKU y ubicación puede aparecer una sola vez.');
+      }
+      seenSources.add(key);
+      [sourceItemId, sourceLocationId] = key.split(':');
+    }
     for (const quantity of box.quantities) {
       const sourceId = sourceIds.get(String(quantity.itemId));
-      if (sourceId) totals.set(sourceId, (totals.get(sourceId) || 0) + quantity.units);
+      if (!sourceId || (sourceItemId && sourceId !== sourceItemId)) invalid(`Revisá las variantes del origen ${box.label}.`);
+      if (!Number.isSafeInteger(quantity.units) || quantity.units < 0) invalid('El reparto debe contener cantidades enteras no negativas.');
+      totals.set(sourceId, (totals.get(sourceId) || 0) + quantity.units);
+      assignedToSource += quantity.units;
+    }
+    if (sourceItemId && assignedToSource > 0) {
+      const item = items.get(sourceItemId);
+      const stock = stockByItem.get(sourceItemId)?.find(row => row.locationId === sourceLocationId);
+      const available = stock?.availableUnits || 0;
+      if (assignedToSource > available) {
+        const locationName = stock?.locationName || locations.get(sourceLocationId)?.name || `Ubicación ${sourceLocationId}`;
+        invalid(`El reparto del SKU ${item?.sku || item?.code || sourceItemId} suma ${assignedToSource} unidades y hay ${available} unidades disponibles en ${locationName}.`);
+      }
     }
   }
   for (const [sourceId, units] of totals) {
     const item = items.get(sourceId);
-    const unitsPerBox = item.unitsPerBox;
-    if (!Number.isSafeInteger(unitsPerBox) || unitsPerBox <= 0) continue;
-    const available = getExistingBoxStock(item).reduce((total, row) => total + row.boxes * unitsPerBox, 0);
+    const available = stockByItem.get(sourceId).reduce((total, row) => total + row.availableUnits, 0);
     if (units > available) {
-      invalid(`El reparto del SKU ${item.sku || item.code} suma ${units} unidades y hay ${available} en las cajas registradas.`);
+      invalid(`El reparto del SKU ${item.sku || item.code} suma ${units} unidades y hay ${available} unidades disponibles entre las ubicaciones activas.`);
     }
   }
 }
@@ -122,14 +150,40 @@ function resolveCatalogPhotoUrl(value, publicBackendUrl) {
   return imageSource(new URL(source, publicBackendUrl + '/').href);
 }
 
-function getExistingBoxStock(item, locations = new Map()) {
+function getCatalogStock(item, locations = new Map()) {
   const unitsPerBox = Number.isSafeInteger(item.unitsPerBox) && item.unitsPerBox > 0 ? item.unitsPerBox : null;
   const stock = item.stock instanceof Map ? item.stock.entries() : Object.entries(item.stock || {});
-  return [...stock].flatMap(([locationId, quantity]) => {
-    const { boxes } = coerceQuantity(quantity);
-    if (!boxes || !/^[a-f\d]{24}$/i.test(locationId)) return [];
-    return [{ locationId, locationName: locations.get(locationId) || 'Ubicación ' + locationId, boxes, unitsPerBox }];
+  return [...stock].flatMap(([key, quantity]) => {
+    const locationId = String(key).toLowerCase();
+    const location = locations.get(locationId);
+    const status = location?.status == null ? 'active' : location.status;
+    if (!/^[a-f\d]{24}$/.test(locationId) || !location || typeof location !== 'object' ||
+        location.type !== 'warehouse' || status !== 'active') return [];
+    const { boxes, units } = coerceQuantity(quantity);
+    const converted = boxes === 0 ? 0 : unitsPerBox === null ? null : boxes * unitsPerBox;
+    const boxesConvertible = converted !== null && Number.isSafeInteger(converted) && Number.isSafeInteger(converted + units);
+    return [{
+      locationId,
+      locationName: location.name || 'Ubicación ' + locationId,
+      type: location.type,
+      isLocal: Boolean(location.isLocal),
+      status,
+      boxes,
+      units,
+      unitsPerBox,
+      availableUnits: boxesConvertible ? converted + units : units,
+      boxesConvertible
+    }];
   });
+}
+
+function getExistingBoxStock(item, locations = new Map()) {
+  return getCatalogStock(item, locations).filter(row => row.boxes > 0).map(row => ({
+    locationId: row.locationId,
+    locationName: row.locationName,
+    boxes: row.boxes,
+    unitsPerBox: row.unitsPerBox
+  }));
 }
 
 function normalizeCatalogInput(input) {
@@ -179,8 +233,10 @@ function normalizeCatalogInput(input) {
     if (source != null) {
       if (typeof source !== 'string' || !/^[a-f\d]{24}:[a-f\d]{24}$/.test(source) ||
           !stockSources.has(sourceItemId) || boxSources.has(source) ||
-          !Number.isSafeInteger(box.sourceBoxes) || box.sourceBoxes < 1) {
-        invalid('Revisá las cajas importadas para cada SKU y ubicación.');
+          !Number.isSafeInteger(box.sourceBoxes) || box.sourceBoxes < 0 ||
+          (box.sourceBoxes === 0 && box.sourceUnits == null) ||
+          (box.sourceUnits != null && (!Number.isSafeInteger(box.sourceUnits) || box.sourceUnits < 0))) {
+        invalid('Revisá las cajas importadas y las unidades de cada SKU y ubicación.');
       }
       boxSources.add(source);
     }
@@ -197,7 +253,11 @@ function normalizeCatalogInput(input) {
     return {
       label: name,
       opened: box.opened === true,
-      ...(source ? { sourceKey: source, sourceBoxes: box.sourceBoxes } : {}),
+      ...(source ? {
+        sourceKey: source,
+        sourceBoxes: box.sourceBoxes,
+        ...(box.sourceUnits != null ? { sourceUnits: box.sourceUnits } : {})
+      } : {}),
       quantities: quantities.filter(row => row.units > 0)
     };
   });
@@ -237,4 +297,4 @@ function getCatalogAvailability(model) {
   return totals;
 }
 
-module.exports = { MAX_VARIANTS, normalizeCatalogInput, getCatalogAvailability, getExistingBoxStock, resolveCatalogPhotoUrl, normalizeLabel, splitColors, suggestOpening, getVariantSku, validateOpeningStock, validateSingleProduct };
+module.exports = { MAX_VARIANTS, normalizeCatalogInput, getCatalogAvailability, getCatalogStock, getExistingBoxStock, resolveCatalogPhotoUrl, normalizeLabel, splitColors, suggestOpening, getVariantSku, validateOpeningStock, validateSingleProduct };
