@@ -101,17 +101,16 @@ test('editar otros datos no reinicia el plazo y conserva la temporada activa', (
   assert.equal(result.alerts[0].daysWithoutWithdrawal, 30);
 });
 
-test('sin fecha comprobada no atribuye al stock los días desde creación o un retiro antiguo', () => {
+test('sin reposición comprobada conserva la referencia y pertenencia anteriores', () => {
   const result = computeSeasonalWithdrawalAlerts([
     { ...restockedItem, boxStockSince: null }
   ], [{ itemId: 'restocked', type: 'egress', status: 'executed', executedAt: '2026-02-26T15:30:00Z' }], {
     now: new Date('2026-12-08T15:30:00Z')
   });
-  assert.deepEqual(result.alerts, []);
-  assert.equal(result.pendingStockDates.length, 1);
-  assert.equal(result.pendingStockDates[0].daysWithoutWithdrawal, null);
-  assert.equal(result.pendingStockDates[0].withdrawalReferenceAt, null);
-  assert.equal(result.pendingStockDates[0].lastWithdrawalAt, '2026-02-26T15:30:00Z');
+  assert.equal(result.alerts.length, 1);
+  assert.equal(result.alerts[0].daysWithoutWithdrawal, 285);
+  assert.equal(result.alerts[0].withdrawalReferenceAt, '2026-02-26T15:30:00.000Z');
+  assert.equal(result.alerts[0].lastWithdrawalAt, '2026-02-26T15:30:00Z');
 });
 
 test('una reposición histórica recuperada descarta los 285 días del retiro anterior', () => {
@@ -122,17 +121,45 @@ test('una reposición histórica recuperada descarta los 285 días del retiro an
     itemId, type: 'egress', status: 'executed', executedAt: '2026-02-26T15:30:00Z'
   })), { now: new Date('2026-12-08T15:30:00Z') });
   assert.deepEqual(result.alerts, []);
-  assert.deepEqual(result.pendingStockDates, []);
 });
 
-test('fechas inválidas o futuras quedan por verificar y no generan contadores', () => {
+test('fechas inválidas o futuras no reinician el cálculo anterior', () => {
   const result = computeSeasonalWithdrawalAlerts([
     { ...restockedItem, boxStockSince: 'incorrecta' },
     { ...restockedItem, id: 'future', code: 'F', boxStockSince: '2027-01-01T12:00:00Z' }
   ], [], { now: new Date('2026-12-08T15:30:00Z') });
+  assert.equal(result.alerts.length, 2);
+  assert.ok(result.alerts.every(item => item.withdrawalReferenceAt === '2026-01-01T12:00:00.000Z'));
+});
+
+test('conserva los 300 artículos antiguos y su orden cuando no hay prueba de reposición', () => {
+  const now = new Date('2026-12-08T15:30:00Z');
+  const items = Array.from({ length: 300 }, (_, index) => ({
+    ...restockedItem, id: `legacy-${index}`, code: `A${String(index).padStart(3, '0')}`,
+    boxStockSince: null, boxStockSinceStatus: 'unknown'
+  }));
+  const requests = items.map(item => ({
+    itemId: item.id, type: 'egress', status: 'executed', executedAt: '2026-02-26T15:30:00Z'
+  }));
+  const result = computeSeasonalWithdrawalAlerts([...items].reverse(), requests, { now });
+  assert.deepEqual(result.alerts.map(item => item.code), items.map(item => item.code));
+  assert.ok(result.alerts.every(item => item.daysWithoutWithdrawal === 285));
+
+  const confirmed = computeSeasonalWithdrawalAlerts(items.map((item, index) => index === 0
+    ? { ...item, boxStockSince: '2026-12-07T15:30:00Z', boxStockSinceStatus: 'reconstructed' }
+    : item), requests, { now });
+  assert.equal(confirmed.alerts.length, 299);
+  assert.deepEqual(confirmed.alerts.map(item => item.code), items.slice(1).map(item => item.code));
+});
+
+test('un retiro reciente o un alta reciente no se agregan como artículos pendientes', () => {
+  const result = computeSeasonalWithdrawalAlerts([
+    { ...restockedItem, id: 'recent-withdrawal', code: 'A', boxStockSince: null },
+    { ...restockedItem, id: 'recent-creation', code: 'B', createdAt: '2026-12-07T15:30:00Z', boxStockSince: null }
+  ], [{ itemId: 'recent-withdrawal', type: 'egress', status: 'executed', executedAt: '2026-12-07T15:30:00Z' }], {
+    now: new Date('2026-12-08T15:30:00Z')
+  });
   assert.deepEqual(result.alerts, []);
-  assert.equal(result.pendingStockDates.length, 2);
-  assert.ok(result.pendingStockDates.every(item => item.daysWithoutWithdrawal === null));
 });
 
 test('panel y alertas cuentan solo cajas de depósitos no locales', () => {

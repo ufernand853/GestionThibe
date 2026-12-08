@@ -18,13 +18,17 @@ const movement = (at, from, to, boxes, changes = {}) => ({
   quantity: { boxes, units: 0 }, ...changes
 });
 const stock = boxes => boxes ? [{ ubicacion: 'Depósito', boxes, units: 0 }] : [];
+const creation = boxes => ({
+  timestamp: base.createdAt, request: 'Alta de artículo: A - Artículo',
+  details: { item: { code: base.code, stock: stock(boxes) } }
+});
 const change = (at, before, after) => ({
   timestamp: at, details: { item: { code: 'A' }, changes: { stock: { before: stock(before), after: stock(after) } } }
 });
 const run = (changes = {}) => reconstructBoxStockSince({ item: item(5), locations, now, ...changes });
 
 test('recupera la reposición reciente sin contar los meses agotado', () => {
-  const result = run({ movements: [
+  const result = run({ audits: [creation(10)], movements: [
     movement('2026-12-07T12:00:00Z', 'supplier', 'warehouse', 5),
     movement('2026-09-01T12:00:00Z', 'warehouse', 'external', 10)
   ] });
@@ -32,7 +36,7 @@ test('recupera la reposición reciente sin contar los meses agotado', () => {
 });
 
 test('agregar cajas con saldo positivo no reemplaza la fecha de reposición', () => {
-  const result = run({ movements: [
+  const result = run({ audits: [creation(0)], movements: [
     movement('2026-12-07T12:00:00Z', 'supplier', 'warehouse', 2),
     movement('2026-11-01T12:00:00Z', 'supplier', 'warehouse', 3)
   ] });
@@ -42,6 +46,7 @@ test('agregar cajas con saldo positivo no reemplaza la fecha de reposición', ()
 test('transferencias entre depósitos y cantidades solo en unidades no reinician el período', () => {
   const result = run({
     item: { ...base, stock: new Map([['other', { boxes: 5 }]]) },
+    audits: [creation(0)],
     movements: [
       movement('2026-12-07T12:00:00Z', 'warehouse', 'other', 5),
       movement('2026-12-06T12:00:00Z', 'supplier', 'warehouse', 0, { quantity: { units: 3 } }),
@@ -63,7 +68,7 @@ test('combina un recuento con retiros y entradas anteriores', () => {
       movement('2026-12-07T12:00:00Z', 'warehouse', 'external', 1),
       movement('2026-11-01T12:00:00Z', 'supplier', 'warehouse', 4)
     ],
-    audits: [{
+    audits: [creation(0), {
       timestamp: '2026-12-01T12:00:00Z',
       details: { itemId: 'item', before: { stock: stock(4) }, after: { stock: stock(6) } }
     }]
@@ -74,6 +79,7 @@ test('combina un recuento con retiros y entradas anteriores', () => {
 test('las cajas enviadas a locales dejan de contar en depósitos', () => {
   const result = run({
     item: { ...base, stock: { warehouse: { boxes: 5 }, local: { units: 200 } } },
+    audits: [creation(0)],
     movements: [
       movement('2026-12-07T12:00:00Z', 'warehouse', 'local', 2),
       movement('2026-11-01T12:00:00Z', 'supplier', 'warehouse', 7)
@@ -119,7 +125,7 @@ test('descarta solicitudes pendientes, otros artículos y cajas de locales', () 
       movement('2026-12-07T12:00:00Z', 'supplier', 'warehouse', 99, { item: 'another' }),
       movement('2026-11-01T12:00:00Z', 'supplier', 'warehouse', 5)
     ],
-    audits: [{ timestamp: '2026-12-07T12:00:00Z', details: { itemId: 'another', changes: { stock: { before: [], after: stock(99) } } } }]
+    audits: [creation(0), { timestamp: '2026-12-07T12:00:00Z', details: { itemId: 'another', changes: { stock: { before: [], after: stock(99) } } } }]
   });
   assert.equal(known.since.toISOString(), '2026-11-01T12:00:00.000Z');
 });
@@ -160,10 +166,56 @@ test('la referencia explícita exige cajas actuales conocidas y fecha posterior 
 });
 
 test('una referencia explícita nunca reemplaza una fecha reconstruida', () => {
-  const result = run({ movements: [movement('2026-11-01T12:00:00Z', 'supplier', 'warehouse', 5)] });
+  const result = run({
+    audits: [creation(0)],
+    movements: [movement('2026-11-01T12:00:00Z', 'supplier', 'warehouse', 5)]
+  });
   assert.equal(selectBackfillDate(item(5), result, {
     unknownSince: new Date('2026-12-01T12:00:00Z')
   }).since.toISOString(), '2026-11-01T12:00:00.000Z');
+});
+
+test('un ingreso igual al saldo actual no prueba agotamiento sin una auditoría anterior', () => {
+  const result = run({ movements: [movement('2026-12-07T12:00:00Z', 'supplier', 'warehouse', 5)] });
+  assert.equal(result.since, null);
+  assert.match(result.reason, /auditoría anterior/);
+});
+
+test('no reinicia el plazo cuando el ingreso candidato contradice un saldo anterior auditado', () => {
+  const result = run({
+    audits: [creation(100)],
+    movements: [
+      movement('2026-12-07T12:00:00Z', 'supplier', 'warehouse', 5),
+      movement('2026-02-26T12:00:00Z', 'warehouse', 'external', 95)
+    ]
+  });
+  assert.equal(result.since, null);
+  assert.match(result.reason, /no coincide con la auditoría/);
+});
+
+test('confirma la reposición por movimiento cuando el agotamiento coincide con un saldo auditado', () => {
+  const result = run({
+    audits: [creation(100)],
+    movements: [
+      movement('2026-12-07T12:00:00Z', 'supplier', 'warehouse', 5),
+      movement('2026-02-26T12:00:00Z', 'warehouse', 'external', 100)
+    ]
+  });
+  assert.equal(result.since.toISOString(), '2026-12-07T12:00:00.000Z');
+  assert.equal(result.source, 'movement');
+});
+
+test('varios ciclos antes del ancla conservan la última reposición comprobada', () => {
+  const result = run({
+    audits: [creation(100)],
+    movements: [
+      movement('2026-12-07T12:00:00Z', 'supplier', 'warehouse', 5),
+      movement('2026-07-01T12:00:00Z', 'warehouse', 'external', 5),
+      movement('2026-06-01T12:00:00Z', 'supplier', 'warehouse', 5),
+      movement('2026-02-26T12:00:00Z', 'warehouse', 'external', 100)
+    ]
+  });
+  assert.equal(result.since.toISOString(), '2026-12-07T12:00:00.000Z');
 });
 
 test('las opciones requieren una fecha explícita con zona horaria y simulan por defecto', () => {

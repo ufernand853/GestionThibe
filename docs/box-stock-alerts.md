@@ -8,7 +8,9 @@ La alerta de 30 días toma la fecha posterior entre el último retiro y `boxStoc
 
 El Resumen y las alertas consultan `/items?includeBoxStockSince=true`. Cuando falta una fecha guardada, la API recupera por lotes el historial de movimientos ejecutados y cambios de stock auditados. La fecha se utiliza en la respuesta sin modificar documentos ni exigir ejecutar un script manual para visualizarla.
 
-Solo se cuenta el plazo si la disponibilidad está comprobada. No se usa la creación del artículo, su última edición ni un retiro antiguo para sustituir una fecha de reposición desconocida. Los artículos de temporada con cajas e historial insuficiente siguen visibles en la misma tabla con «Por verificar», sin atribuirles un número de días. El buscador se conserva dentro del listado; la tarjeta del Resumen abre el listado al hacer clic.
+Una fecha de reposición comprobada ajusta el plazo; cuando el historial es insuficiente, se conserva el cálculo anterior desde el último retiro o, si nunca tuvo retiros, desde el alta. No se sustituye esa referencia por la fecha de edición ni por una entrada que solo coincida con el saldo actual. El listado conserva su selección, orden y texto «artículos sin retiros durante 30+ días», sin agregar artículos recientes a una categoría de pendientes. El buscador se conserva dentro del listado; la tarjeta del Resumen abre el listado al hacer clic.
+
+Una auditoría consistente de cero a cajas disponibles confirma directamente la reposición. Si la fecha se deduce de movimientos, además debe coincidir la reconstrucción con una auditoría de saldo anterior independiente. Sin esa comprobación, el sistema conserva la referencia anterior para evitar reinicios y exclusiones basados en historiales incompletos.
 
 ## Guardar fechas históricas de forma opcional
 
