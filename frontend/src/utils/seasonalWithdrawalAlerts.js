@@ -1,3 +1,5 @@
+import { computeTotalStockFromMap } from './stockStatus.js';
+
 export const WITHDRAWAL_ALERT_DAYS = 30;
 
 const DAY_IN_MS = 24 * 60 * 60 * 1000;
@@ -12,6 +14,21 @@ export function normalizeSeason(season) {
   if (value === 'Otoño' || value === 'Invierno') return 'Otoño/Invierno';
   if (value === 'Primavera' || value === 'Verano') return 'Primavera/Verano';
   return value;
+}
+
+export function buildSeasonalWithdrawalItemSummaries(items, locations) {
+  const warehouseIds = new Set((Array.isArray(locations) ? locations : [])
+    .filter(location => location.type === 'warehouse' && location.isLocal !== true)
+    .map(location => String(location.id || location._id)));
+
+  return (Array.isArray(items) ? items : []).map(item => ({
+    ...item,
+    season: item.season || item.attributes?.season || '',
+    total: computeTotalStockFromMap(item.stock, {
+      filterLocation: locationId => warehouseIds.has(String(locationId)),
+      mapQuantity: quantity => ({ boxes: quantity.boxes, units: 0 })
+    })
+  }));
 }
 
 export function computeSeasonalWithdrawalAlerts(
@@ -45,12 +62,20 @@ export function computeSeasonalWithdrawalAlerts(
     })
     .map(item => {
       const lastWithdrawal = lastWithdrawalByItem.get(item.id);
-      const referenceMs = lastWithdrawal?.time ?? new Date(item.createdAt).getTime();
-      if (Number.isNaN(referenceMs) || referenceMs > cutoffMs) return null;
+      const stockSinceMs = item.boxStockSince ? new Date(item.boxStockSince).getTime() : NaN;
+      const stockReferenceMs = Number.isFinite(stockSinceMs)
+        ? stockSinceMs
+        : new Date(item.createdAt).getTime();
+      const referenceMs = Math.max(
+        lastWithdrawal?.time ?? -Infinity,
+        Number.isFinite(stockReferenceMs) ? stockReferenceMs : -Infinity
+      );
+      if (!Number.isFinite(referenceMs) || referenceMs > cutoffMs) return null;
       return {
         ...item,
         season: normalizeSeason(item.season || item.attributes?.season),
         lastWithdrawalAt: lastWithdrawal?.value || null,
+        withdrawalReferenceAt: new Date(referenceMs).toISOString(),
         daysWithoutWithdrawal: Math.max(0, Math.floor((nowMs - referenceMs) / DAY_IN_MS))
       };
     })

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildSeasonalWithdrawalItemSummaries,
   computeSeasonalWithdrawalAlerts,
   getCurrentSeason,
   normalizeSeason
@@ -42,4 +43,92 @@ test('incluye únicamente artículos con stock en cajas', () => {
   ], [], { now: new Date('2026-07-15T12:00:00Z') });
 
   assert.deepEqual(result.alerts.map(item => item.id), ['with-boxes']);
+});
+
+const restockedItem = {
+  id: 'restocked', code: 'R', season: 'Sin temporada',
+  total: { boxes: 3, units: 0 }, createdAt: '2026-01-01T12:00:00Z',
+  boxStockSince: '2026-06-15T12:00:00Z'
+};
+
+test('no cuenta los meses sin stock al reponer un artículo agotado', () => {
+  const result = computeSeasonalWithdrawalAlerts([
+    { ...restockedItem, boxStockSince: '2026-07-14T12:00:00Z' }
+  ], [
+    { itemId: 'restocked', type: 'egress', status: 'executed', executedAt: '2026-04-01T12:00:00Z' }
+  ], { now: new Date('2026-07-15T12:00:00Z') });
+  assert.deepEqual(result.alerts, []);
+});
+
+test('el plazo se cumple a los 30 días exactos desde la reposición', () => {
+  assert.deepEqual(computeSeasonalWithdrawalAlerts([restockedItem], [], {
+    now: new Date('2026-07-15T11:59:59Z')
+  }).alerts, []);
+
+  const [alert] = computeSeasonalWithdrawalAlerts([restockedItem], [], {
+    now: new Date('2026-07-15T12:00:00Z')
+  }).alerts;
+  assert.equal(alert.daysWithoutWithdrawal, 30);
+  assert.equal(alert.withdrawalReferenceAt, '2026-06-15T12:00:00.000Z');
+  assert.equal(alert.lastWithdrawalAt, null);
+});
+
+test('un retiro posterior a la reposición inicia un nuevo plazo', () => {
+  const requests = [
+    { item: { id: 'restocked' }, type: 'egress', status: 'executed', executedAt: '2026-07-01T12:00:00Z' },
+    { itemId: 'restocked', type: 'egress', status: 'executed', executedAt: '2026-06-20T12:00:00Z' },
+    { itemId: 'restocked', type: 'egress', status: 'pending', requestedAt: '2026-07-30T12:00:00Z' },
+    { itemId: 'restocked', type: 'ingress', status: 'executed', executedAt: '2026-07-30T12:00:00Z' }
+  ];
+  assert.deepEqual(computeSeasonalWithdrawalAlerts([restockedItem], requests, {
+    now: new Date('2026-07-15T12:00:00Z')
+  }).alerts, []);
+  const [alert] = computeSeasonalWithdrawalAlerts([restockedItem], requests, {
+    now: new Date('2026-07-31T12:00:00Z')
+  }).alerts;
+  assert.equal(alert.daysWithoutWithdrawal, 30);
+  assert.equal(alert.lastWithdrawalAt, '2026-07-01T12:00:00Z');
+  assert.equal(alert.withdrawalReferenceAt, '2026-07-01T12:00:00.000Z');
+});
+
+test('editar otros datos no reinicia el plazo y conserva la temporada activa', () => {
+  const result = computeSeasonalWithdrawalAlerts([
+    { ...restockedItem, updatedAt: '2026-07-15T12:00:00Z' },
+    { ...restockedItem, id: 'summer', code: 'S', season: 'Primavera/Verano' },
+    { ...restockedItem, id: 'empty', code: 'E', total: { boxes: 0, units: 4 } }
+  ], [], { now: new Date('2026-07-15T12:00:00Z') });
+  assert.deepEqual(result.alerts.map(item => item.id), ['restocked']);
+  assert.equal(result.alerts[0].daysWithoutWithdrawal, 30);
+});
+
+test('los registros históricos sin fecha conservan el cálculo anterior hasta su reconstrucción', () => {
+  const [alert] = computeSeasonalWithdrawalAlerts([
+    { ...restockedItem, boxStockSince: null }
+  ], [], { now: new Date('2026-07-15T12:00:00Z') }).alerts;
+  assert.equal(alert.withdrawalReferenceAt, '2026-01-01T12:00:00.000Z');
+});
+
+test('panel y alertas cuentan solo cajas de depósitos no locales', () => {
+  const locations = [
+    { id: 'warehouse', type: 'warehouse', isLocal: false },
+    { _id: 'second', type: 'warehouse' },
+    { id: 'store', type: 'warehouse', isLocal: true },
+    { id: 'external', type: 'external' },
+    { id: 'origin', type: 'externalOrigin' }
+  ];
+  const summaries = buildSeasonalWithdrawalItemSummaries([
+    { ...restockedItem, total: { boxes: 999 }, stock: {
+      warehouse: { boxes: 2, units: 5 }, second: { boxes: 1 },
+      store: { boxes: 8 }, external: { boxes: 10 }, origin: { boxes: 4 }, missing: { boxes: 9 }
+    } },
+    { ...restockedItem, id: 'local-only', stock: { store: { boxes: 2 } } },
+    { ...restockedItem, id: 'units-only', stock: new Map([['warehouse', { units: 7 }]]) }
+  ], locations);
+  assert.deepEqual(summaries.map(item => item.total), [
+    { boxes: 3, units: 0 }, { boxes: 0, units: 0 }, { boxes: 0, units: 0 }
+  ]);
+  assert.equal(summaries[0].boxStockSince, restockedItem.boxStockSince);
+  assert.deepEqual(computeSeasonalWithdrawalAlerts(summaries, [], {
+    now: new Date('2026-07-15T12:00:00Z')
+  }).alerts.map(item => item.id), ['restocked']);
 });

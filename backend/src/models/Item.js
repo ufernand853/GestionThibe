@@ -25,6 +25,7 @@ const itemSchema = new Schema(
       set: value => (value === null || value === undefined ? value : Math.trunc(value))
     },
     stock: { type: Map, of: quantitySubSchema, default: () => ({}) },
+    boxStockSince: { type: Date, default: null },
     images: { type: [String], default: [] },
     needsRecount: { type: Boolean, default: false },
     pDecimal: { type: Number, default: null },

@@ -8,6 +8,7 @@ import { formatQuantity, ensureQuantity, sumQuantities } from '../utils/quantity
 import { computeTotalStockFromMap } from '../utils/stockStatus.js';
 import { computeInventoryAlerts, RECOUNT_THRESHOLD_DAYS } from '../utils/inventoryAlerts.js';
 import {
+  buildSeasonalWithdrawalItemSummaries,
   computeSeasonalWithdrawalAlerts,
   WITHDRAWAL_ALERT_DAYS
 } from '../utils/seasonalWithdrawalAlerts.js';
@@ -57,7 +58,7 @@ export default function DashboardPage() {
   const canManageRequests = permissions.includes('stock.request') || permissions.includes('stock.approve');
   const canViewCatalog = permissions.includes('items.read');
   const shouldLoadStockSummary = canViewReports && !isRestrictedSummaryRole;
-  const shouldLoadLocations = canViewCatalog && !isRestrictedSummaryRole;
+  const shouldLoadLocations = canViewCatalog;
   const shouldLoadRequests = canManageRequests;
   const recountThresholdDays = RECOUNT_THRESHOLD_DAYS;
 
@@ -238,9 +239,13 @@ export default function DashboardPage() {
     }));
   }, [itemsSnapshot]);
 
+  const withdrawalItemSummaries = useMemo(
+    () => buildSeasonalWithdrawalItemSummaries(itemsSnapshot, locations),
+    [itemsSnapshot, locations]
+  );
   const seasonalWithdrawalAlerts = useMemo(
-    () => computeSeasonalWithdrawalAlerts(itemSummaries, requests, { now: currentDate }),
-    [currentDate, itemSummaries, requests]
+    () => computeSeasonalWithdrawalAlerts(withdrawalItemSummaries, requests, { now: currentDate }),
+    [currentDate, withdrawalItemSummaries, requests]
   );
 
   const itemsById = useMemo(() => {
@@ -653,7 +658,7 @@ export default function DashboardPage() {
                 <ul>
                   {seasonalWithdrawalAlerts.alerts.slice(0, 5).map(item => (
                     <li key={item.id}>
-                      {item.code} · {item.daysWithoutWithdrawal} días sin retirar
+                      {item.code} · {item.daysWithoutWithdrawal} días con stock sin retirar
                     </li>
                   ))}
                 </ul>
