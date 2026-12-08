@@ -20,8 +20,8 @@ test('mantiene compatibilidad con las temporadas anteriores', () => {
 test('avisa artículos de temporada activa sin retiros durante 30 días', () => {
   const now = new Date('2026-07-15T12:00:00Z');
   const items = [
-    { id: 'old-winter', code: 'A', season: 'Otoño/Invierno', total: { boxes: 2 }, createdAt: '2026-01-01T00:00:00Z' },
-    { id: 'recent', code: 'B', season: 'Sin temporada', total: { boxes: 1 }, createdAt: '2026-01-01T00:00:00Z' },
+    { id: 'old-winter', code: 'A', season: 'Otoño/Invierno', total: { boxes: 2 }, createdAt: '2026-01-01T00:00:00Z', boxStockSince: '2026-01-01T00:00:00Z' },
+    { id: 'recent', code: 'B', season: 'Sin temporada', total: { boxes: 1 }, createdAt: '2026-01-01T00:00:00Z', boxStockSince: '2026-01-01T00:00:00Z' },
     { id: 'summer', code: 'C', season: 'Primavera/Verano', total: { units: 3 }, createdAt: '2026-01-01T00:00:00Z' },
     { id: 'new', code: 'D', season: 'Sin temporada', total: { units: 1 }, createdAt: '2026-07-01T00:00:00Z' },
     { id: 'depleted', code: 'E', season: 'Otoño/Invierno', total: { boxes: 0, units: 0 }, createdAt: '2026-01-01T00:00:00Z' }
@@ -37,7 +37,7 @@ test('avisa artículos de temporada activa sin retiros durante 30 días', () => 
 
 test('incluye únicamente artículos con stock en cajas', () => {
   const result = computeSeasonalWithdrawalAlerts([
-    { id: 'with-boxes', code: 'A', season: 'Sin temporada', total: { boxes: 2, units: 0 }, createdAt: '2026-01-01T00:00:00Z' },
+    { id: 'with-boxes', code: 'A', season: 'Sin temporada', total: { boxes: 2, units: 0 }, createdAt: '2026-01-01T00:00:00Z', boxStockSince: '2026-01-01T00:00:00Z' },
     { id: 'with-units', code: 'B', season: 'Sin temporada', total: { boxes: 0, units: 4 }, createdAt: '2026-01-01T00:00:00Z' },
     { id: 'depleted', code: 'C', season: 'Sin temporada', total: { boxes: 0, units: 0 }, createdAt: '2026-01-01T00:00:00Z' }
   ], [], { now: new Date('2026-07-15T12:00:00Z') });
@@ -101,11 +101,38 @@ test('editar otros datos no reinicia el plazo y conserva la temporada activa', (
   assert.equal(result.alerts[0].daysWithoutWithdrawal, 30);
 });
 
-test('los registros históricos sin fecha conservan el cálculo anterior hasta su reconstrucción', () => {
-  const [alert] = computeSeasonalWithdrawalAlerts([
+test('sin fecha comprobada no atribuye al stock los días desde creación o un retiro antiguo', () => {
+  const result = computeSeasonalWithdrawalAlerts([
     { ...restockedItem, boxStockSince: null }
-  ], [], { now: new Date('2026-07-15T12:00:00Z') }).alerts;
-  assert.equal(alert.withdrawalReferenceAt, '2026-01-01T12:00:00.000Z');
+  ], [{ itemId: 'restocked', type: 'egress', status: 'executed', executedAt: '2026-02-26T15:30:00Z' }], {
+    now: new Date('2026-12-08T15:30:00Z')
+  });
+  assert.deepEqual(result.alerts, []);
+  assert.equal(result.pendingStockDates.length, 1);
+  assert.equal(result.pendingStockDates[0].daysWithoutWithdrawal, null);
+  assert.equal(result.pendingStockDates[0].withdrawalReferenceAt, null);
+  assert.equal(result.pendingStockDates[0].lastWithdrawalAt, '2026-02-26T15:30:00Z');
+});
+
+test('una reposición histórica recuperada descarta los 285 días del retiro anterior', () => {
+  const result = computeSeasonalWithdrawalAlerts([
+    { ...restockedItem, code: 'ST0402', boxStockSince: '2026-12-07T15:30:00Z', boxStockSinceStatus: 'reconstructed' },
+    { ...restockedItem, id: 'second', code: 'ST0403', boxStockSince: '2026-12-07T15:30:00Z', boxStockSinceStatus: 'reconstructed' }
+  ], ['restocked', 'second'].map(itemId => ({
+    itemId, type: 'egress', status: 'executed', executedAt: '2026-02-26T15:30:00Z'
+  })), { now: new Date('2026-12-08T15:30:00Z') });
+  assert.deepEqual(result.alerts, []);
+  assert.deepEqual(result.pendingStockDates, []);
+});
+
+test('fechas inválidas o futuras quedan por verificar y no generan contadores', () => {
+  const result = computeSeasonalWithdrawalAlerts([
+    { ...restockedItem, boxStockSince: 'incorrecta' },
+    { ...restockedItem, id: 'future', code: 'F', boxStockSince: '2027-01-01T12:00:00Z' }
+  ], [], { now: new Date('2026-12-08T15:30:00Z') });
+  assert.deepEqual(result.alerts, []);
+  assert.equal(result.pendingStockDates.length, 2);
+  assert.ok(result.pendingStockDates.every(item => item.daysWithoutWithdrawal === null));
 });
 
 test('panel y alertas cuentan solo cajas de depósitos no locales', () => {

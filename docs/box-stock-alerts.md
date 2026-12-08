@@ -4,11 +4,15 @@
 
 La alerta de 30 días toma la fecha posterior entre el último retiro y `boxStockSince`. El seguimiento se aplica al alta, edición, recuento y ejecución de movimientos. Las fechas de actualización de precio, descripción o fotos no representan reposiciones.
 
-## Reconstrucción de artículos existentes
+## Recuperación automática de artículos existentes
 
-Los artículos anteriores al cambio necesitan revisar su historial.
+El Resumen y las alertas consultan `/items?includeBoxStockSince=true`. Cuando falta una fecha guardada, la API recupera por lotes el historial de movimientos ejecutados y cambios de stock auditados. La fecha se utiliza en la respuesta sin modificar documentos ni exigir ejecutar un script manual para visualizarla.
 
-Mientras `boxStockSince` siga sin reconstruirse, las alertas conservan el cálculo anterior desde el último retiro o la creación del artículo. Es necesario revisar este resultado histórico al desplegar la corrección.
+Solo se cuenta el plazo si la disponibilidad está comprobada. No se usa la creación del artículo, su última edición ni un retiro antiguo para sustituir una fecha de reposición desconocida. Los artículos de temporada con cajas e historial insuficiente siguen visibles en la misma tabla con «Por verificar», sin atribuirles un número de días. El buscador se conserva dentro del listado; la tarjeta del Resumen abre el listado al hacer clic.
+
+## Guardar fechas históricas de forma opcional
+
+La herramienta manual permite persistir fechas reconstruibles, aunque no es necesaria para la recuperación automática al consultar las alertas.
 
 Desde `backend`, con el código nuevo y la misma configuración MongoDB del backend, ejecutar primero:
 
