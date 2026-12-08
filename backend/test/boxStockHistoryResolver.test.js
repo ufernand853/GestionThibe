@@ -30,6 +30,10 @@ const movement = (id, at, boxes, changes = {}) => ({
   item: id, status: 'executed', fromLocation: supplierId, toLocation: warehouseId,
   quantity: { boxes, units: 0 }, executedAt: at, ...changes
 });
+const openingAudit = (code, boxes = 0, timestamp = createdAt) => ({
+  timestamp, request: `Alta de artículo: ${code}`,
+  details: { item: { code, stock: friendlyStock(boxes) } }
+});
 
 function mockHistory(t, { locationRows = locations, movements = [], audits = [] } = {}) {
   const query = rows => ({ select: () => ({ lean: async () => rows }) });
@@ -101,7 +105,7 @@ test('los ingresos recuperan el inicio y agregar cajas con saldo positivo no rei
     movement(firstId, '2026-11-01T12:00:00Z', 3),
     movement(firstId, '2026-12-08T12:00:00Z', 99, { status: 'pending' }),
     movement(secondId, replenishedAt, 99)
-  ] });
+  ], audits: [openingAudit('ST0402')] });
   const result = await resolveBoxStockHistory([item()], { now });
   assert.equal(result.get(firstId).boxStockSinceStatus, 'reconstructed');
   assert.equal(result.get(firstId).boxStockSince.toISOString(), '2026-11-01T12:00:00.000Z');
@@ -124,7 +128,7 @@ test('una fecha persistida válida tiene prioridad y no consulta movimientos ni 
 test('fechas persistidas inválidas o futuras se reconstruyen desde evidencia válida', async t => {
   mockHistory(t, { movements: [
     movement(firstId, replenishedAt, 5), movement(secondId, replenishedAt, 4)
-  ] });
+  ], audits: [openingAudit('ST0402'), openingAudit('ST0403')] });
   const result = await resolveBoxStockHistory([
     item(firstId, 'ST0402', 5, { boxStockSince: 'inválida' }),
     item(secondId, 'ST0403', 4, { boxStockSince: '2999-01-01T12:00:00Z' })
@@ -158,11 +162,46 @@ test('un nombre de depósito ambiguo y el historial ausente permanecen desconoci
   assert.deepEqual(result.get(secondId), { boxStockSince: null, boxStockSinceStatus: 'unknown' });
 });
 
+test('un ingreso igual al saldo no prueba reposición si el alta y los retiros dejan stock previo', async t => {
+  const initialAt = new Date('2026-01-01T12:00:00Z');
+  mockHistory(t, {
+    movements: [
+      movement(firstId, replenishedAt, 5),
+      movement(firstId, '2026-02-01T12:00:00Z', 95, { fromLocation: warehouseId, toLocation: localId })
+    ],
+    audits: [openingAudit('ST0402', 100, initialAt)]
+  });
+  const result = await resolveBoxStockHistory([item(firstId, 'ST0402', 5, { createdAt: initialAt })], { now });
+  assert.deepEqual(result.get(firstId), { boxStockSince: null, boxStockSinceStatus: 'unknown' });
+});
+
+test('un ingreso después de retirar todas las cajas sí recupera una reposición comprobada', async t => {
+  const initialAt = new Date('2026-01-01T12:00:00Z');
+  mockHistory(t, {
+    movements: [
+      movement(firstId, replenishedAt, 5),
+      movement(firstId, '2026-02-01T12:00:00Z', 100, { fromLocation: warehouseId, toLocation: localId })
+    ],
+    audits: [openingAudit('ST0402', 100, initialAt)]
+  });
+  const result = await resolveBoxStockHistory([item(firstId, 'ST0402', 5, { createdAt: initialAt })], { now });
+  assert.equal(result.get(firstId).boxStockSinceStatus, 'reconstructed');
+  assert.equal(result.get(firstId).boxStockSince.toISOString(), '2026-12-07T12:00:00.000Z');
+});
+
+test('un ingreso igual al saldo actual sin ancla auditada mantiene la fecha desconocida', async t => {
+  mockHistory(t, { movements: [movement(firstId, replenishedAt, 5)] });
+  const result = await resolveBoxStockHistory([item()], { now });
+  assert.deepEqual(result.get(firstId), { boxStockSince: null, boxStockSinceStatus: 'unknown' });
+});
+
 test('GET con includeBoxStockSince=true resuelve solo la página devuelta y no escribe datos', async t => {
   const article = new Item(item());
   const original = article.toObject();
   mockItemsPage(t, [article]);
-  const calls = mockHistory(t, { movements: [movement(firstId, replenishedAt, 5)] });
+  const calls = mockHistory(t, {
+    movements: [movement(firstId, replenishedAt, 5)], audits: [openingAudit('ST0402')]
+  });
   forbidWrites(t);
   const response = await getItems({ page: '2', pageSize: '1', includeBoxStockSince: 'true' });
   assert.equal(response.total, 50);

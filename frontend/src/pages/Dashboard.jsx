@@ -249,10 +249,6 @@ export default function DashboardPage() {
     () => computeSeasonalWithdrawalAlerts(withdrawalItemSummaries, requests, { now: currentDate }),
     [currentDate, withdrawalItemSummaries, requests]
   );
-  const withdrawalReviewItems = [
-    ...seasonalWithdrawalAlerts.alerts,
-    ...seasonalWithdrawalAlerts.pendingStockDates
-  ];
 
   const itemsById = useMemo(() => {
     const map = new Map();
@@ -656,19 +652,15 @@ export default function DashboardPage() {
             >
               <h3>Artículos sin retiros recientes</h3>
               <p>
-                {seasonalWithdrawalAlerts.pendingStockDates.length > 0
-                  ? `${withdrawalReviewItems.length} artículos para revisar.`
-                  : seasonalWithdrawalAlerts.alerts.length === 0
-                    ? `No hay artículos sin retiros durante los últimos ${WITHDRAWAL_ALERT_DAYS} días.`
-                    : `${seasonalWithdrawalAlerts.alerts.length} artículos sin retiros durante ${WITHDRAWAL_ALERT_DAYS}+ días.`}
+                {seasonalWithdrawalAlerts.alerts.length === 0
+                  ? `No hay artículos sin retiros durante los últimos ${WITHDRAWAL_ALERT_DAYS} días.`
+                  : `${seasonalWithdrawalAlerts.alerts.length} artículos sin retiros durante ${WITHDRAWAL_ALERT_DAYS}+ días.`}
               </p>
-              {withdrawalReviewItems.length > 0 && (
+              {seasonalWithdrawalAlerts.alerts.length > 0 && (
                 <ul>
-                  {withdrawalReviewItems.slice(0, 5).map(item => (
+                  {seasonalWithdrawalAlerts.alerts.slice(0, 5).map(item => (
                     <li key={item.id}>
-                      {item.code} · {item.daysWithoutWithdrawal === null
-                        ? 'Fecha de stock por verificar'
-                        : `${item.daysWithoutWithdrawal} días con stock sin retirar`}
+                      {item.code} · {item.daysWithoutWithdrawal} días sin retirar
                     </li>
                   ))}
                 </ul>

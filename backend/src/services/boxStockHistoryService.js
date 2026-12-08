@@ -123,6 +123,7 @@ function reconstructBoxStockSince({ item, locations, movements = [], audits = []
   // Item codes may be reused after deletion; older audits belong to a prior item.
   const currentItemEvents = events.filter(event => event.time >= createdMs);
   currentItemEvents.sort((a, b) => b.time - a.time);
+  let movementCandidate = null;
   for (let i = 0; i < currentItemEvents.length; i += 1) {
     const event = currentItemEvents[i];
     if (event.invalid) return unknown(event.invalid);
@@ -130,16 +131,25 @@ function reconstructBoxStockSince({ item, locations, movements = [], audits = []
     let previous;
     if (event.source === 'audit') {
       if (current !== event.after) return unknown('el saldo no coincide con la auditoría');
+      // A movement equal to today's balance is not independent proof of a stockout.
+      // Confirm its earlier balance against a recorded stock snapshot first.
+      if (movementCandidate) {
+        return { since: new Date(movementCandidate.time), reason: null, source: 'movement' };
+      }
       previous = event.before;
     } else {
       previous = current - event.delta;
       if (previous < 0) return unknown('el saldo no coincide con los movimientos');
     }
     if (current > 0 && previous === 0) {
-      return { since: new Date(event.time), reason: null, source: event.source };
+      if (event.source === 'audit') {
+        return { since: new Date(event.time), reason: null, source: 'audit' };
+      }
+      if (!movementCandidate) movementCandidate = event;
     }
     current = previous;
   }
+  if (movementCandidate) return unknown('no hay una auditoría anterior que confirme el saldo previo a la reposición');
   return unknown('no hay evidencia de la última transición de cero a cajas disponibles');
 }
 
