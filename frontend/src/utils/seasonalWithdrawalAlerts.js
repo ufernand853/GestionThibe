@@ -16,6 +16,15 @@ export function normalizeSeason(season) {
   return value;
 }
 
+export function filterWithdrawalAlerts(items, search = '') {
+  const normalize = value => String(value ?? '').normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+  const query = normalize(search);
+  if (!query) return items;
+  return items.filter(item => [item.code, item.description]
+    .some(value => normalize(value).includes(query)));
+}
+
 export function buildSeasonalWithdrawalItemSummaries(items, locations) {
   const warehouseIds = new Set((Array.isArray(locations) ? locations : [])
     .filter(location => location.type === 'warehouse' && location.isLocal !== true)

@@ -10,6 +10,7 @@ import { computeInventoryAlerts, RECOUNT_THRESHOLD_DAYS } from '../utils/invento
 import {
   buildSeasonalWithdrawalItemSummaries,
   computeSeasonalWithdrawalAlerts,
+  filterWithdrawalAlerts,
   WITHDRAWAL_ALERT_DAYS
 } from '../utils/seasonalWithdrawalAlerts.js';
 
@@ -118,6 +119,9 @@ export default function InventoryAlertsPage() {
   const [activeSection, setActiveSection] = useState('all');
   const [recountSearch, setRecountSearch] = useState('');
   const [outOfStockSearch, setOutOfStockSearch] = useState('');
+  const [withdrawalSearch, setWithdrawalSearch] = useState(
+    () => new URLSearchParams(location.search).get('withdrawalSearch') || ''
+  );
   const [outOfStockPage, setOutOfStockPage] = useState(1);
   const [withdrawalPage, setWithdrawalPage] = useState(1);
   const [locations, setLocations] = useState([]);
@@ -127,6 +131,11 @@ export default function InventoryAlertsPage() {
   const [savingRecount, setSavingRecount] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
   const recountThresholdDays = RECOUNT_THRESHOLD_DAYS;
+
+  useEffect(() => {
+    setWithdrawalSearch(new URLSearchParams(location.search).get('withdrawalSearch') || '');
+    setWithdrawalPage(1);
+  }, [location.search]);
 
   useEffect(() => {
     let active = true;
@@ -299,15 +308,19 @@ export default function InventoryAlertsPage() {
   }, [outOfStockItems, outOfStockSearch]);
 
   const outOfStockTotalPages = Math.max(1, Math.ceil(filteredOutOfStockItems.length / ALERTS_PAGE_SIZE));
+  const filteredWithdrawalItems = useMemo(
+    () => filterWithdrawalAlerts(seasonalWithdrawalAlerts.alerts, withdrawalSearch),
+    [seasonalWithdrawalAlerts.alerts, withdrawalSearch]
+  );
   const withdrawalTotalPages = Math.max(
     1,
-    Math.ceil(seasonalWithdrawalAlerts.alerts.length / ALERTS_PAGE_SIZE)
+    Math.ceil(filteredWithdrawalItems.length / ALERTS_PAGE_SIZE)
   );
   const paginatedOutOfStockItems = filteredOutOfStockItems.slice(
     (outOfStockPage - 1) * ALERTS_PAGE_SIZE,
     outOfStockPage * ALERTS_PAGE_SIZE
   );
-  const paginatedWithdrawalItems = seasonalWithdrawalAlerts.alerts.slice(
+  const paginatedWithdrawalItems = filteredWithdrawalItems.slice(
     (withdrawalPage - 1) * ALERTS_PAGE_SIZE,
     withdrawalPage * ALERTS_PAGE_SIZE
   );
@@ -561,9 +574,30 @@ export default function InventoryAlertsPage() {
                 </div>
                 <span className="badge">Total: {seasonalWithdrawalAlerts.alerts.length}</span>
               </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', marginTop: '1rem' }}>
+                <label htmlFor="withdrawal-search">Buscar artículo</label>
+                <input
+                  id="withdrawal-search"
+                  type="search"
+                  placeholder="Código o descripción"
+                  value={withdrawalSearch}
+                  onChange={event => {
+                    setWithdrawalSearch(event.target.value);
+                    setWithdrawalPage(1);
+                  }}
+                  style={{ flex: '1 1 220px', minWidth: 0 }}
+                />
+                <span style={{ color: '#64748b', fontSize: '0.85rem' }}>
+                  Coincidencias: {filteredWithdrawalItems.length} de {seasonalWithdrawalAlerts.alerts.length}
+                </span>
+              </div>
               {seasonalWithdrawalAlerts.alerts.length === 0 ? (
                 <p style={{ color: '#64748b', fontSize: '0.9rem', marginTop: '1rem' }}>
                   No hay artículos de la temporada actual sin retirar durante los últimos {WITHDRAWAL_ALERT_DAYS} días.
+                </p>
+              ) : filteredWithdrawalItems.length === 0 ? (
+                <p style={{ color: '#64748b', fontSize: '0.9rem', marginTop: '1rem' }}>
+                  No hay artículos que coincidan con la búsqueda.
                 </p>
               ) : (
                 <div className="table-wrapper" style={{ marginTop: '1rem' }}>
@@ -593,7 +627,7 @@ export default function InventoryAlertsPage() {
                   </table>
                   <PaginationControls
                     page={withdrawalPage}
-                    totalItems={seasonalWithdrawalAlerts.alerts.length}
+                    totalItems={filteredWithdrawalItems.length}
                     onPageChange={setWithdrawalPage}
                     label="artículos sin retiros recientes"
                   />
