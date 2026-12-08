@@ -11,6 +11,7 @@ const Item = require('../models/Item');
 const Group = require('../models/Group');
 const Location = require('../models/Location');
 const { normalizeQuantityInput } = require('../services/stockService');
+const { captureBoxStock, updateBoxStockSince } = require('../services/boxStockAvailabilityService');
 const { recordAuditEvent } = require('../services/auditService');
 const { collectGroupAndDescendantIds, buildGroupFilterValues } = require('../services/groupService');
 const { assignSkuToNewItemData, ensureItemSkus } = require('../services/skuService');
@@ -308,6 +309,7 @@ function serializeItem(doc) {
     unitsPerBox:
       doc.unitsPerBox === undefined || doc.unitsPerBox === null ? null : Number(doc.unitsPerBox),
     stock: toPlainStock(doc.stock),
+    boxStockSince: doc.boxStockSince || null,
     images: Array.isArray(doc.images) ? doc.images : [],
     needsRecount: Boolean(doc.needsRecount),
     pDecimal: pricing.basePrice,
@@ -691,11 +693,13 @@ router.patch(
     if (!item) throw new HttpError(404, 'Artículo no encontrado');
     const before = await buildItemAuditSnapshot(item);
     if (Object.prototype.hasOwnProperty.call(req.body || {}, 'stock')) {
+      const beforeBoxes = captureBoxStock(item.stock);
       const nextStock = Object.fromEntries(
         Object.entries(buildStock(req.body.stock)).filter(([, value]) => value !== null)
       );
       item.stock = nextStock;
       item.markModified('stock');
+      await updateBoxStockSince(item, beforeBoxes);
     }
     item.needsRecount = false;
     item.lastCountedAt = new Date();
@@ -825,6 +829,7 @@ router.post(
         itemData.priceTiers = normalizedPriceTiers;
       }
       itemData = await assignSkuToNewItemData(itemData);
+      await updateBoxStockSince(itemData, new Map());
       item = await Item.create(itemData);
     } catch (error) {
       await cleanupNewFiles(createdPaths);
@@ -917,6 +922,7 @@ router.put(
       });
     }
     if (stock) {
+      const beforeBoxes = captureBoxStock(item.stock);
       const stockUpdates = buildStock(stock);
       if (!(item.stock instanceof Map)) {
         item.stock = new Map(Object.entries(item.stock || {}));
@@ -937,6 +943,7 @@ router.put(
           }
         }
       });
+      await updateBoxStockSince(item, beforeBoxes);
     }
 
     if (payload && Object.prototype.hasOwnProperty.call(payload, 'needsRecount')) {

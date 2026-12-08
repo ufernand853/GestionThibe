@@ -8,6 +8,7 @@ import { formatQuantity } from '../utils/quantity.js';
 import { computeTotalStockFromMap } from '../utils/stockStatus.js';
 import { computeInventoryAlerts, RECOUNT_THRESHOLD_DAYS } from '../utils/inventoryAlerts.js';
 import {
+  buildSeasonalWithdrawalItemSummaries,
   computeSeasonalWithdrawalAlerts,
   WITHDRAWAL_ALERT_DAYS
 } from '../utils/seasonalWithdrawalAlerts.js';
@@ -80,7 +81,7 @@ const formatRecountReasons = item => {
   return parts.join(' · ');
 };
 
-const buildItemSummaries = (items, { stockLocationIds = null, boxesOnly = false } = {}) =>
+const buildItemSummaries = items =>
   (Array.isArray(items) ? items : []).map(item => ({
     id: item.id,
     code: item.code,
@@ -97,14 +98,7 @@ const buildItemSummaries = (items, { stockLocationIds = null, boxesOnly = false 
     stock: item.stock || {},
     lastCountedAt: item.lastCountedAt || null,
     lastCountedBy: item.lastCountedBy || null,
-    total: computeTotalStockFromMap(item.stock, {
-      filterLocation: stockLocationIds
-        ? locationId => stockLocationIds.has(String(locationId))
-        : undefined,
-      mapQuantity: boxesOnly
-        ? quantity => ({ boxes: quantity.boxes, units: 0 })
-        : undefined
-    }),
+    total: computeTotalStockFromMap(item.stock),
     season: item.attributes?.season || '',
     createdAt: item.createdAt
   }));
@@ -226,9 +220,9 @@ export default function InventoryAlertsPage() {
           boxes: Number(quantity.boxes || 0), units: Number(quantity.units || 0)
         }]))
       } : {};
-      await api.patch(`/items/${item.id}/recount`, payload);
+      const updatedItem = await api.patch(`/items/${item.id}/recount`, payload);
       setItemsSnapshot(prev => prev.map(candidate => candidate.id === item.id
-        ? { ...candidate, needsRecount: false, ...(stock ? { stock: payload.stock } : {}) }
+        ? { ...candidate, ...updatedItem }
         : candidate));
       setEditingRecount(null);
       setSuccessMessage(`Recuento de ${item.code} confirmado.`);
@@ -269,14 +263,9 @@ export default function InventoryAlertsPage() {
   }, [activeSection, location.hash, loading]);
 
   const itemSummaries = useMemo(() => buildItemSummaries(itemsSnapshot), [itemsSnapshot]);
-  const nonLocalWarehouseIds = useMemo(() => new Set(
-    locations
-      .filter(location => location.type === 'warehouse' && location.isLocal !== true)
-      .map(location => String(location.id || location._id))
-  ), [locations]);
   const boxedItemSummaries = useMemo(
-    () => buildItemSummaries(itemsSnapshot, { stockLocationIds: nonLocalWarehouseIds, boxesOnly: true }),
-    [itemsSnapshot, nonLocalWarehouseIds]
+    () => buildSeasonalWithdrawalItemSummaries(itemsSnapshot, locations),
+    [itemsSnapshot, locations]
   );
   const { recount: recountItems, outOfStock: outOfStockItems } = useMemo(
     () => computeInventoryAlerts(itemSummaries, { thresholdDays: recountThresholdDays }),
@@ -567,6 +556,7 @@ export default function InventoryAlertsPage() {
                   <p style={{ color: '#475569', marginTop: '-0.5rem' }}>
                     Artículos con stock actual en cajas, sin incluir locales ni agotados · temporada{' '}
                     {seasonalWithdrawalAlerts.activeSeason} y sin temporada · {WITHDRAWAL_ALERT_DAYS}+ días sin retiros.
+                    {' '}Al reponer un artículo agotado, el plazo vuelve a comenzar.
                   </p>
                 </div>
                 <span className="badge">Total: {seasonalWithdrawalAlerts.alerts.length}</span>
@@ -584,7 +574,8 @@ export default function InventoryAlertsPage() {
                         <th>Descripción</th>
                         <th>Temporada</th>
                         <th>Último retiro</th>
-                        <th>Días sin retirar</th>
+                        <th>Inicio del plazo</th>
+                        <th>Días con stock sin retirar</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -594,6 +585,7 @@ export default function InventoryAlertsPage() {
                           <td>{item.description}</td>
                           <td>{item.season}</td>
                           <td>{item.lastWithdrawalAt ? formatUpdatedAt(item.lastWithdrawalAt) : 'Nunca retirado'}</td>
+                          <td>{formatUpdatedAt(item.withdrawalReferenceAt)}</td>
                           <td>{item.daysWithoutWithdrawal}</td>
                         </tr>
                       ))}

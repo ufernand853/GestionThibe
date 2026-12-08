@@ -3,6 +3,7 @@ const Item = require('../models/Item');
 const Location = require('../models/Location');
 const MovementLog = require('../models/MovementLog');
 const { HttpError } = require('../utils/errors');
+const { captureBoxStock, updateBoxStockSince } = require('./boxStockAvailabilityService');
 
 const ZERO_QUANTITY = Object.freeze({ boxes: 0, units: 0 });
 
@@ -172,6 +173,7 @@ function inferMovementType(fromLocation, toLocation) {
 
 async function executeMovement(request, actorUserId, metadata = {}) {
   const item = await findItemOrThrow(request.item);
+  const beforeBoxes = captureBoxStock(item.stock);
   const quantity = normalizeStoredQuantity(request.quantity);
 
   const fromLocationId = request.fromLocation?.toString();
@@ -198,6 +200,7 @@ async function executeMovement(request, actorUserId, metadata = {}) {
   if (toLocation.type !== 'external') {
     adjustItemStock(item, toLocationId, destinationQuantity);
   }
+  await updateBoxStockSince(item, beforeBoxes);
   await item.save();
 
   request.status = 'executed';
