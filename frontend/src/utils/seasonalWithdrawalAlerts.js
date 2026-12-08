@@ -49,6 +49,7 @@ export function computeSeasonalWithdrawalAlerts(
   const cutoffMs = nowMs - thresholdDays * DAY_IN_MS;
   const activeSeason = getCurrentSeason(now);
   const lastWithdrawalByItem = new Map();
+  const pendingStockDates = [];
 
   (Array.isArray(requests) ? requests : []).forEach(request => {
     if (request?.status !== 'executed') return;
@@ -72,12 +73,19 @@ export function computeSeasonalWithdrawalAlerts(
     .map(item => {
       const lastWithdrawal = lastWithdrawalByItem.get(item.id);
       const stockSinceMs = item.boxStockSince ? new Date(item.boxStockSince).getTime() : NaN;
-      const stockReferenceMs = Number.isFinite(stockSinceMs)
-        ? stockSinceMs
-        : new Date(item.createdAt).getTime();
+      if (!Number.isFinite(stockSinceMs) || stockSinceMs > nowMs) {
+        pendingStockDates.push({
+          ...item,
+          season: normalizeSeason(item.season || item.attributes?.season),
+          lastWithdrawalAt: lastWithdrawal?.value || null,
+          withdrawalReferenceAt: null,
+          daysWithoutWithdrawal: null
+        });
+        return null;
+      }
       const referenceMs = Math.max(
         lastWithdrawal?.time ?? -Infinity,
-        Number.isFinite(stockReferenceMs) ? stockReferenceMs : -Infinity
+        stockSinceMs
       );
       if (!Number.isFinite(referenceMs) || referenceMs > cutoffMs) return null;
       return {
@@ -91,5 +99,6 @@ export function computeSeasonalWithdrawalAlerts(
     .filter(Boolean)
     .sort((a, b) => b.daysWithoutWithdrawal - a.daysWithoutWithdrawal || a.code.localeCompare(b.code));
 
-  return { activeSeason, alerts };
+  pendingStockDates.sort((a, b) => a.code.localeCompare(b.code));
+  return { activeSeason, alerts, pendingStockDates };
 }

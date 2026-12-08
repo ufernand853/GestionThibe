@@ -157,7 +157,9 @@ export default function InventoryAlertsPage() {
           const pageSize = 200;
           let totalItems = null;
           while (true) {
-            const response = await api.get('/items', { query: { ...query, page: pageNumber, pageSize } });
+            const response = await api.get('/items', {
+              query: { ...query, includeBoxStockSince: canManageRequests, page: pageNumber, pageSize }
+            });
             if (!active) return [];
             const pageItems = Array.isArray(response?.items) ? response.items : [];
             pageItems.forEach(item => {
@@ -284,6 +286,10 @@ export default function InventoryAlertsPage() {
     () => computeSeasonalWithdrawalAlerts(boxedItemSummaries, requests),
     [boxedItemSummaries, requests]
   );
+  const withdrawalReviewItems = useMemo(
+    () => [...seasonalWithdrawalAlerts.alerts, ...seasonalWithdrawalAlerts.pendingStockDates],
+    [seasonalWithdrawalAlerts.alerts, seasonalWithdrawalAlerts.pendingStockDates]
+  );
 
   const filteredRecountItems = useMemo(() => {
     const query = recountSearch.trim().toLowerCase();
@@ -309,8 +315,8 @@ export default function InventoryAlertsPage() {
 
   const outOfStockTotalPages = Math.max(1, Math.ceil(filteredOutOfStockItems.length / ALERTS_PAGE_SIZE));
   const filteredWithdrawalItems = useMemo(
-    () => filterWithdrawalAlerts(seasonalWithdrawalAlerts.alerts, withdrawalSearch),
-    [seasonalWithdrawalAlerts.alerts, withdrawalSearch]
+    () => filterWithdrawalAlerts(withdrawalReviewItems, withdrawalSearch),
+    [withdrawalReviewItems, withdrawalSearch]
   );
   const withdrawalTotalPages = Math.max(
     1,
@@ -570,9 +576,10 @@ export default function InventoryAlertsPage() {
                     Artículos con stock actual en cajas, sin incluir locales ni agotados · temporada{' '}
                     {seasonalWithdrawalAlerts.activeSeason} y sin temporada · {WITHDRAWAL_ALERT_DAYS}+ días sin retiros.
                     {' '}Al reponer un artículo agotado, el plazo vuelve a comenzar.
+                    {' '}Las fechas que no se pueden confirmar figuran como «Por verificar».
                   </p>
                 </div>
-                <span className="badge">Total: {seasonalWithdrawalAlerts.alerts.length}</span>
+                <span className="badge">Total: {withdrawalReviewItems.length}</span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', marginTop: '1rem' }}>
                 <label htmlFor="withdrawal-search">Buscar artículo</label>
@@ -588,10 +595,10 @@ export default function InventoryAlertsPage() {
                   style={{ flex: '1 1 220px', minWidth: 0 }}
                 />
                 <span style={{ color: '#64748b', fontSize: '0.85rem' }}>
-                  Coincidencias: {filteredWithdrawalItems.length} de {seasonalWithdrawalAlerts.alerts.length}
+                  Coincidencias: {filteredWithdrawalItems.length} de {withdrawalReviewItems.length}
                 </span>
               </div>
-              {seasonalWithdrawalAlerts.alerts.length === 0 ? (
+              {withdrawalReviewItems.length === 0 ? (
                 <p style={{ color: '#64748b', fontSize: '0.9rem', marginTop: '1rem' }}>
                   No hay artículos de la temporada actual sin retirar durante los últimos {WITHDRAWAL_ALERT_DAYS} días.
                 </p>
@@ -619,8 +626,8 @@ export default function InventoryAlertsPage() {
                           <td>{item.description}</td>
                           <td>{item.season}</td>
                           <td>{item.lastWithdrawalAt ? formatUpdatedAt(item.lastWithdrawalAt) : 'Nunca retirado'}</td>
-                          <td>{formatUpdatedAt(item.withdrawalReferenceAt)}</td>
-                          <td>{item.daysWithoutWithdrawal}</td>
+                          <td>{item.withdrawalReferenceAt ? formatUpdatedAt(item.withdrawalReferenceAt) : 'Por verificar'}</td>
+                          <td>{item.daysWithoutWithdrawal ?? 'Por verificar'}</td>
                         </tr>
                       ))}
                     </tbody>

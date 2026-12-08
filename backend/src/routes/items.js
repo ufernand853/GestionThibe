@@ -12,6 +12,7 @@ const Group = require('../models/Group');
 const Location = require('../models/Location');
 const { normalizeQuantityInput } = require('../services/stockService');
 const { captureBoxStock, updateBoxStockSince } = require('../services/boxStockAvailabilityService');
+const { resolveBoxStockHistory } = require('../services/boxStockHistoryResolverService');
 const { recordAuditEvent } = require('../services/auditService');
 const { collectGroupAndDescendantIds, buildGroupFilterValues } = require('../services/groupService');
 const { assignSkuToNewItemData, ensureItemSkus } = require('../services/skuService');
@@ -502,7 +503,7 @@ router.get(
 
     const {
       page = '1', pageSize = '20', groupId, locationId, search, sku, gender, size, color,
-      localOnly, catalogScope
+      localOnly, catalogScope, includeBoxStockSince
     } = req.query || {};
     const pageNumber = Math.max(parseInt(page, 10) || 1, 1);
     const limit = Math.min(Math.max(parseInt(pageSize, 10) || 20, 1), 200);
@@ -580,11 +581,15 @@ router.get(
         .skip((pageNumber - 1) * limit)
         .limit(limit)
     ]);
+    const stockHistory = includeBoxStockSince === 'true' ? await resolveBoxStockHistory(items) : null;
     res.json({
       total,
       page: pageNumber,
       pageSize: limit,
-      items: items.map(serializeItem)
+      items: items.map(item => ({
+        ...serializeItem(item),
+        ...(stockHistory?.get(String(item._id || item.id)) || {})
+      }))
     });
   })
 );

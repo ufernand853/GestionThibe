@@ -10,7 +10,6 @@ import { computeInventoryAlerts, RECOUNT_THRESHOLD_DAYS } from '../utils/invento
 import {
   buildSeasonalWithdrawalItemSummaries,
   computeSeasonalWithdrawalAlerts,
-  filterWithdrawalAlerts,
   WITHDRAWAL_ALERT_DAYS
 } from '../utils/seasonalWithdrawalAlerts.js';
 
@@ -68,7 +67,6 @@ export default function DashboardPage() {
   const [stockByLocation, setStockByLocation] = useState([]);
   const [locations, setLocations] = useState([]);
   const [requests, setRequests] = useState([]);
-  const [withdrawalSearch, setWithdrawalSearch] = useState('');
   const [itemsSnapshot, setItemsSnapshot] = useState([]);
   const [currentDate, setCurrentDate] = useState(() => new Date());
   const [topStartDate, setTopStartDate] = useState(() => {
@@ -129,7 +127,9 @@ export default function DashboardPage() {
           const pageSize = 200;
           let totalItems = null;
           while (true) {
-            const response = await api.get('/items', { query: { page: pageNumber, pageSize } });
+            const response = await api.get('/items', {
+              query: { page: pageNumber, pageSize, includeBoxStockSince: canManageRequests }
+            });
             if (!active) {
               return collectedItems;
             }
@@ -249,13 +249,10 @@ export default function DashboardPage() {
     () => computeSeasonalWithdrawalAlerts(withdrawalItemSummaries, requests, { now: currentDate }),
     [currentDate, withdrawalItemSummaries, requests]
   );
-  const filteredWithdrawalAlerts = useMemo(
-    () => filterWithdrawalAlerts(seasonalWithdrawalAlerts.alerts, withdrawalSearch),
-    [seasonalWithdrawalAlerts.alerts, withdrawalSearch]
-  );
-  const withdrawalListPath = `/inventory/alerts${withdrawalSearch.trim()
-    ? `?withdrawalSearch=${encodeURIComponent(withdrawalSearch.trim())}`
-    : ''}#withdrawal`;
+  const withdrawalReviewItems = [
+    ...seasonalWithdrawalAlerts.alerts,
+    ...seasonalWithdrawalAlerts.pendingStockDates
+  ];
 
   const itemsById = useMemo(() => {
     const map = new Map();
@@ -653,41 +650,30 @@ export default function DashboardPage() {
             )}
           </Link>
           {canManageRequests && (
-            <section className="alert-card alert-card--info" aria-labelledby="withdrawal-alerts-title">
-              <h3 id="withdrawal-alerts-title">Artículos sin retiros recientes</h3>
+            <Link
+              to="/inventory/alerts#withdrawal"
+              className="alert-card alert-card--info alert-card--interactive"
+            >
+              <h3>Artículos sin retiros recientes</h3>
               <p>
-                {seasonalWithdrawalAlerts.alerts.length === 0
-                  ? `No hay artículos sin retiros durante los últimos ${WITHDRAWAL_ALERT_DAYS} días.`
-                  : `${seasonalWithdrawalAlerts.alerts.length} artículos sin retiros durante ${WITHDRAWAL_ALERT_DAYS}+ días.`}
+                {seasonalWithdrawalAlerts.pendingStockDates.length > 0
+                  ? `${withdrawalReviewItems.length} artículos para revisar.`
+                  : seasonalWithdrawalAlerts.alerts.length === 0
+                    ? `No hay artículos sin retiros durante los últimos ${WITHDRAWAL_ALERT_DAYS} días.`
+                    : `${seasonalWithdrawalAlerts.alerts.length} artículos sin retiros durante ${WITHDRAWAL_ALERT_DAYS}+ días.`}
               </p>
-              <div className="input-group">
-                <label htmlFor="withdrawal-alert-search">Buscar por código o descripción</label>
-                <input
-                  id="withdrawal-alert-search"
-                  type="search"
-                  value={withdrawalSearch}
-                  onChange={event => setWithdrawalSearch(event.target.value)}
-                  placeholder="Código o descripción del artículo"
-                />
-              </div>
-              {withdrawalSearch.trim() && (
-                <p role="status">
-                  {filteredWithdrawalAlerts.length} de {seasonalWithdrawalAlerts.alerts.length} artículos coinciden con la búsqueda.
-                </p>
-              )}
-              {filteredWithdrawalAlerts.length > 0 ? (
+              {withdrawalReviewItems.length > 0 && (
                 <ul>
-                  {filteredWithdrawalAlerts.slice(0, 5).map(item => (
+                  {withdrawalReviewItems.slice(0, 5).map(item => (
                     <li key={item.id}>
-                      {item.code} · {item.description} · {item.daysWithoutWithdrawal} días con stock sin retirar
+                      {item.code} · {item.daysWithoutWithdrawal === null
+                        ? 'Fecha de stock por verificar'
+                        : `${item.daysWithoutWithdrawal} días con stock sin retirar`}
                     </li>
                   ))}
                 </ul>
-              ) : withdrawalSearch.trim() ? (
-                <p>No hay artículos que coincidan con la búsqueda.</p>
-              ) : null}
-              <Link to={withdrawalListPath}>Ver listado completo</Link>
-            </section>
+              )}
+            </Link>
           )}
         </div>
       )}
