@@ -61,13 +61,26 @@ function auditEvent(audit, locations) {
   const details = audit.details || {};
   let change = details.changes?.stock;
   if (!change && details.before?.stock && details.after?.stock) {
-    if (JSON.stringify(details.before.stock) === JSON.stringify(details.after.stock)) return null;
-    change = { before: details.before.stock, after: details.after.stock };
+    if (JSON.stringify(details.before.stock) !== JSON.stringify(details.after.stock)) {
+      change = { before: details.before.stock, after: details.after.stock };
+    }
   }
   if (!change && /^Alta de artículo(?:\b|:)/.test(audit.request || '') && details.item?.stock) {
     change = { before: [], after: details.item.stock };
   }
-  if (!change) return null;
+  if (!change) {
+    // Metadata edits still record the stock at that moment. This is a balance
+    // checkpoint, never a stock change or a replenishment at the edit date.
+    const snapshot = details.item?.stock ?? details.after?.stock;
+    if (snapshot === undefined || snapshot === null) return null;
+    const after = totalBoxes(snapshot, locations, { friendly: Array.isArray(snapshot) });
+    return {
+      time: new Date(audit.timestamp).getTime(),
+      source: 'snapshot',
+      after,
+      invalid: after === null ? 'auditoría con ubicaciones o cantidades ambiguas' : null
+    };
+  }
   const before = totalBoxes(change.before, locations, { friendly: Array.isArray(change.before) });
   const after = totalBoxes(change.after, locations, { friendly: Array.isArray(change.after) });
   return {
@@ -129,14 +142,14 @@ function reconstructBoxStockSince({ item, locations, movements = [], audits = []
     if (event.invalid) return unknown(event.invalid);
     if (currentItemEvents[i + 1]?.time === event.time) return unknown('orden de cambios simultáneos desconocido');
     let previous;
-    if (event.source === 'audit') {
+    if (event.source === 'audit' || event.source === 'snapshot') {
       if (current !== event.after) return unknown('el saldo no coincide con la auditoría');
       // A movement equal to today's balance is not independent proof of a stockout.
       // Confirm its earlier balance against a recorded stock snapshot first.
       if (movementCandidate) {
         return { since: new Date(movementCandidate.time), reason: null, source: 'movement' };
       }
-      previous = event.before;
+      previous = event.source === 'snapshot' ? current : event.before;
     } else {
       previous = current - event.delta;
       if (previous < 0) return unknown('el saldo no coincide con los movimientos');
