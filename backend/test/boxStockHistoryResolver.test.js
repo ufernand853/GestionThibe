@@ -238,3 +238,36 @@ test('una página vacía no genera consultas auxiliares', async t => {
   assert.equal(calls.movements.mock.calls.length, 0);
   assert.equal(calls.audits.mock.calls.length, 0);
 });
+
+test('GET reconstruye noviembre para ST0402 y ST0403 desde snapshots metadata vacíos sin escribir', async t => {
+  const articles = [
+    new Item(item(firstId, 'ST0402', 5, { createdAt: '2026-01-08T12:00:00Z' })),
+    new Item(item(secondId, 'ST0403', 5, { createdAt: '2026-01-08T12:00:00Z' }))
+  ];
+  const originals = articles.map(article => article.toObject());
+  mockItemsPage(t, articles);
+  const calls = mockHistory(t, {
+    movements: articles.flatMap(article => [
+      movement(article.id, '2026-01-09T12:00:00Z', 6),
+      movement(article.id, '2026-02-26T12:00:00Z', 6, { fromLocation: warehouseId, toLocation: localId }),
+      movement(article.id, '2026-11-11T12:00:00Z', 5)
+    ]),
+    audits: articles.flatMap(article => ['2026-05-18T12:00:00Z', '2026-08-17T12:00:00Z'].map(timestamp => ({
+      timestamp, request: `Actualización de artículo: ${article.code}`,
+      details: {
+        item: { code: article.code, stock: [] },
+        changes: { description: { before: 'Anterior', after: 'Actualizada' } }
+      }
+    })))
+  });
+  forbidWrites(t);
+  const response = await getItems({ includeBoxStockSince: 'true' });
+  assert.deepEqual(response.items.map(article => article.code), ['ST0402', 'ST0403']);
+  for (const article of response.items) {
+    assert.equal(article.boxStockSinceStatus, 'reconstructed');
+    assert.equal(article.boxStockSince.toISOString(), '2026-11-11T12:00:00.000Z');
+  }
+  assert.equal(calls.movements.mock.calls.length, 1);
+  assert.equal(calls.audits.mock.calls.length, 1);
+  assert.deepEqual(articles.map(article => article.toObject()), originals);
+});

@@ -12,6 +12,8 @@ Una fecha de reposición comprobada ajusta el plazo; cuando el historial es insu
 
 Una auditoría consistente de cero a cajas disponibles confirma directamente la reposición. Si la fecha se deduce de movimientos, además debe coincidir la reconstrucción con una auditoría de saldo anterior independiente. Sin esa comprobación, el sistema conserva la referencia anterior para evitar reinicios y exclusiones basados en historiales incompletos.
 
+Las auditorías de edición también guardan una fotografía del stock aunque no cambien cantidades. Una fotografía explícita de stock cero sirve para confirmar que el artículo estaba agotado antes de un ingreso posterior. Esa edición no se considera una reposición: el plazo comienza en la ejecución del ingreso. Un stock ausente no equivale a stock cero, y una edición con stock positivo nunca reinicia por sí sola el plazo.
+
 ## Guardar fechas históricas de forma opcional
 
 La herramienta manual permite persistir fechas reconstruibles, aunque no es necesaria para la recuperación automática al consultar las alertas.

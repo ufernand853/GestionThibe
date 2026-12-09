@@ -228,3 +228,71 @@ test('las opciones requieren una fecha explícita con zona horaria y simulan por
   }
   assert.throws(() => parseOptions(['--otra-opcion']), /Opción desconocida/);
 });
+
+test('ST0402 y ST0403 confirman la reposición de noviembre con snapshots vacíos de mayo y agosto', () => {
+  for (const code of ['ST0402', 'ST0403']) {
+    const result = run({
+      item: { ...item(5), code, createdAt: '2026-01-08T12:00:00Z' },
+      movements: [
+        movement('2026-01-09T12:00:00Z', 'supplier', 'warehouse', 6),
+        movement('2026-02-26T12:00:00Z', 'warehouse', 'external', 6),
+        movement('2026-11-11T12:00:00Z', 'supplier', 'warehouse', 5)
+      ],
+      audits: ['2026-05-18T12:00:00Z', '2026-08-17T12:00:00Z'].map(timestamp => ({
+        timestamp, request: `Actualización de artículo: ${code}`,
+        details: {
+          item: { code, stock: [] },
+          changes: { description: { before: 'Anterior', after: 'Actualizada' } }
+        }
+      }))
+    });
+    assert.equal(result.since.toISOString(), '2026-11-11T12:00:00.000Z', code);
+    assert.equal(result.source, 'movement');
+  }
+});
+
+test('un snapshot positivo de una edición posterior no reinicia una reposición ya comprobada', () => {
+  const result = run({
+    movements: [movement('2026-11-11T12:00:00Z', 'supplier', 'warehouse', 5)],
+    audits: [creation(0), {
+      timestamp: '2026-12-01T12:00:00Z',
+      details: { item: { code: 'A', stock: stock(5) }, changes: { description: { before: 'A', after: 'B' } } }
+    }]
+  });
+  assert.equal(result.since.toISOString(), '2026-11-11T12:00:00.000Z');
+});
+
+test('un snapshot ausente o nulo no confirma un agotamiento previo', () => {
+  for (const snapshot of [{ code: 'A' }, { code: 'A', stock: null }]) {
+    const result = run({
+      movements: [movement('2026-11-11T12:00:00Z', 'supplier', 'warehouse', 5)],
+      audits: [{ timestamp: '2026-08-17T12:00:00Z', details: { item: snapshot } }]
+    });
+    assert.equal(result.since, null);
+    assert.match(result.reason, /auditoría anterior/);
+  }
+});
+
+test('un recuento con stock vacío sin cambios funciona como ancla y no como reposición', () => {
+  const result = run({
+    movements: [movement('2026-11-11T12:00:00Z', 'supplier', 'warehouse', 5)],
+    audits: [{
+      timestamp: '2026-08-17T12:00:00Z',
+      details: { itemId: 'item', before: { stock: [] }, after: { stock: [] } }
+    }]
+  });
+  assert.equal(result.since.toISOString(), '2026-11-11T12:00:00.000Z');
+  assert.equal(result.source, 'movement');
+});
+
+test('un snapshot positivo que contradice el saldo anterior mantiene la fecha desconocida', () => {
+  const result = run({
+    movements: [movement('2026-11-11T12:00:00Z', 'supplier', 'warehouse', 5)],
+    audits: [{
+      timestamp: '2026-08-17T12:00:00Z',
+      details: { item: { code: 'A', stock: stock(1) }, changes: { description: { before: 'A', after: 'B' } } }
+    }]
+  });
+  assert.equal(result.since, null);
+  assert.match(result.reason, /no coincide con la auditoría/);
+});
