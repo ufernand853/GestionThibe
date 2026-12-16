@@ -7,7 +7,7 @@ import { ensureQuantity, formatQuantity } from '../../utils/quantity.js';
 import StockStatusBadge from '../../components/StockStatusBadge.jsx';
 import { formatDateTime24 } from '../../utils/dateTime.js';
 import { aggregatePendingByItem, computeTotalStockFromMap, deriveStockStatus } from '../../utils/stockStatus.js';
-import { canRequestStockMovement } from '../../utils/stockPermissions.js';
+import { canRequestStockMovement, canViewMovementRequestHistory } from '../../utils/stockPermissions.js';
 import {
   MOVEMENT_TYPE_BADGE_CLASS,
   MOVEMENT_TYPE_LABELS,
@@ -43,6 +43,11 @@ export default function MovementRequestsPage({ localSalesOnly = false }) {
   const hasRestrictedRequesterRole = ['Operador', 'Supervisor'].includes(user?.role);
   const hasRequestPermission = permissions.includes('stock.request');
   const canRequest = canRequestStockMovement(user);
+  const [historyDenied, setHistoryDenied] = useState(false);
+  const canViewHistory = canViewMovementRequestHistory(user, { localSalesOnly }) && !historyDenied;
+  useEffect(() => {
+    setHistoryDenied(false);
+  }, [user?.id, user?.canViewDepositRequestHistory]);
   const hasRequesterRestrictions = hasRestrictedRequesterRole && hasRequestPermission;
 
   const [loading, setLoading] = useState(true);
@@ -396,6 +401,11 @@ export default function MovementRequestsPage({ localSalesOnly = false }) {
         if (result.page !== page) setPage(result.page);
       } catch (err) {
         if (!active) return;
+        if (!isAdmin && err.status === 403) {
+          setHistoryDenied(true);
+          setRequests([]);
+          setPagination({ total: 0, totalPages: 1 });
+        }
         setError(err);
       } finally {
         if (active) {
@@ -403,7 +413,7 @@ export default function MovementRequestsPage({ localSalesOnly = false }) {
         }
       }
     };
-    if (canRequest && isAdmin) {
+    if (canRequest && canViewHistory) {
       loadRequests();
     } else {
       setLoading(false);
@@ -413,7 +423,7 @@ export default function MovementRequestsPage({ localSalesOnly = false }) {
     return () => {
       active = false;
     };
-  }, [canRequest, isAdmin, page, refreshRequests]);
+  }, [canRequest, canViewHistory, isAdmin, page, refreshRequests]);
 
   const handleFormChange = event => {
     const { name, value } = event.target;
@@ -502,7 +512,7 @@ export default function MovementRequestsPage({ localSalesOnly = false }) {
         quantityUnits: ''
       }));
       setPage(1);
-      if (isAdmin) {
+      if (canViewHistory) {
         const refreshed = await refreshRequests(1);
         setRequests(refreshed.requests);
         setPagination({ total: refreshed.total, totalPages: refreshed.totalPages });
@@ -516,7 +526,7 @@ export default function MovementRequestsPage({ localSalesOnly = false }) {
   };
 
   const handleResubmit = async request => {
-    if (!canRequest) return;
+    if (!canRequest || !isAdmin) return;
     setResubmittingId(request.id);
     setError(null);
     setSuccessMessage('');
@@ -703,7 +713,7 @@ export default function MovementRequestsPage({ localSalesOnly = false }) {
         </form>
       </div>}
 
-      {isAdmin && <div className="section-card">
+      {canViewHistory && <div className="section-card">
         <div className="flex-between" style={{ alignItems: 'flex-end', gap: '1rem', flexWrap: 'wrap' }}>
           <h3>{localSalesOnly ? 'Historial de ventas locales' : 'Solicitudes registradas'}</h3>
           <div className="inline-actions" style={{ gap: '0.75rem', flexWrap: 'wrap' }}>
@@ -848,7 +858,7 @@ export default function MovementRequestsPage({ localSalesOnly = false }) {
                   <th>Estado</th>
                   <th>Solicitado por</th>
                   <th>Fecha</th>
-                  {!localSalesOnly && <th>Acciones</th>}
+                  {!localSalesOnly && isAdmin && <th>Acciones</th>}
                 </tr>
               </thead>
               <tbody>
@@ -908,7 +918,7 @@ export default function MovementRequestsPage({ localSalesOnly = false }) {
                         </div>
                       </td>
                       <td>{formatDateTime24(request.requestedAt)}</td>
-                      {!localSalesOnly && (
+                      {!localSalesOnly && isAdmin && (
                         <td>
                           {request.status === 'rejected' && (
                           <button

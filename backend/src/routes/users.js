@@ -18,6 +18,7 @@ function serializeUser(userDoc) {
     role: role ? role.name : null,
     permissions: role ? role.permissions : [],
     canEditItems: Boolean(userDoc.canEditItems),
+    canViewDepositRequestHistory: userDoc.canViewDepositRequestHistory === true,
     canModifyQuantities: userDoc.canModifyQuantities !== false,
     status: userDoc.status,
     createdAt: userDoc.createdAt,
@@ -47,12 +48,15 @@ router.post(
   '/',
   requirePermission('users.write'),
   asyncHandler(async (req, res) => {
-    const { username, email, password, roleId, status, canEditItems, canModifyQuantities, localSaleEnabled, localSaleAllLocations, localSaleLocationId } = req.body || {};
+    const { username, email, password, roleId, status, canEditItems, canModifyQuantities, canViewDepositRequestHistory, localSaleEnabled, localSaleAllLocations, localSaleLocationId } = req.body || {};
     if (!username || !email || !password || !roleId) {
       throw new HttpError(400, 'username, email, password y roleId son obligatorios');
     }
-    if ((canEditItems !== undefined || canModifyQuantities !== undefined) && req.user?.role !== 'Administrador') {
+    if ((canEditItems !== undefined || canModifyQuantities !== undefined || canViewDepositRequestHistory !== undefined) && req.user?.role !== 'Administrador') {
       throw new HttpError(403, 'Solo un administrador puede configurar los permisos especiales del usuario');
+    }
+    if (canViewDepositRequestHistory !== undefined && typeof canViewDepositRequestHistory !== 'boolean') {
+      throw new HttpError(400, 'El permiso de historial debe ser verdadero o falso');
     }
     const existing = await User.findOne({
       $or: [{ email: email.toLowerCase() }, { username }]
@@ -77,6 +81,7 @@ router.post(
       role: role.id,
       status: status || 'active',
       canEditItems: Boolean(canEditItems),
+      canViewDepositRequestHistory: canViewDepositRequestHistory === true,
       canModifyQuantities: canModifyQuantities === undefined ? true : Boolean(canModifyQuantities),
       localSaleEnabled: Boolean(localSaleEnabled),
       localSaleAllLocations: allLocations,
@@ -96,7 +101,7 @@ router.put(
     if (!user) {
       throw new HttpError(404, 'Usuario no encontrado');
     }
-    const { username, email, password, roleId, status, canEditItems, canModifyQuantities, localSaleEnabled, localSaleAllLocations, localSaleLocationId } = req.body || {};
+    const { username, email, password, roleId, status, canEditItems, canModifyQuantities, canViewDepositRequestHistory, localSaleEnabled, localSaleAllLocations, localSaleLocationId } = req.body || {};
     if (username && username !== user.username) {
       const existing = await User.findOne({ username });
       if (existing && existing.id !== user.id) {
@@ -127,10 +132,14 @@ router.put(
       }
       user.status = status;
     }
-    if (canEditItems !== undefined || canModifyQuantities !== undefined) {
+    if (canEditItems !== undefined || canModifyQuantities !== undefined || canViewDepositRequestHistory !== undefined) {
       if (req.user?.role !== 'Administrador') {
         throw new HttpError(403, 'Solo un administrador puede configurar los permisos especiales del usuario');
       }
+      if (canViewDepositRequestHistory !== undefined && typeof canViewDepositRequestHistory !== 'boolean') {
+        throw new HttpError(400, 'El permiso de historial debe ser verdadero o falso');
+      }
+      if (canViewDepositRequestHistory !== undefined) user.canViewDepositRequestHistory = canViewDepositRequestHistory;
       if (canEditItems !== undefined) user.canEditItems = Boolean(canEditItems);
       if (canModifyQuantities !== undefined) user.canModifyQuantities = Boolean(canModifyQuantities);
     }

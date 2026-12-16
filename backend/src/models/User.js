@@ -21,6 +21,7 @@ const userSchema = new Schema(
     passwordHash: { type: String, required: true },
     role: { type: Types.ObjectId, ref: 'Role', required: true },
     canEditItems: { type: Boolean, default: false },
+    canViewDepositRequestHistory: { type: Boolean, default: false },
     canModifyQuantities: { type: Boolean, default: true },
     localSaleEnabled: { type: Boolean, default: false },
     localSaleAllLocations: { type: Boolean, default: false },
