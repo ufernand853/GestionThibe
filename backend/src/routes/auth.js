@@ -20,6 +20,7 @@ function serializeUser(userDoc) {
     role: role ? role.name : null,
     permissions: role ? role.permissions : [],
     canEditItems: Boolean(userDoc.canEditItems),
+    canViewDepositRequestHistory: userDoc.canViewDepositRequestHistory === true,
     canModifyQuantities: userDoc.canModifyQuantities !== false,
     status: userDoc.status,
     createdAt: userDoc.createdAt,

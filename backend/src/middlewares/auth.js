@@ -24,6 +24,7 @@ const authenticate = asyncHandler(async (req, res, next) => {
       roleId: user.role ? user.role.id : null,
       permissions: user.role ? user.role.permissions : [],
       canEditItems: Boolean(user.canEditItems),
+      canViewDepositRequestHistory: user.canViewDepositRequestHistory === true,
       canModifyQuantities: user.canModifyQuantities !== false,
       lastLoginAt: user.lastLoginAt,
       preferences:

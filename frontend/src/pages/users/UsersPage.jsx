@@ -26,6 +26,7 @@ export default function UsersPage() {
     roleId: '',
     status: 'active',
     canEditItems: false,
+    canViewDepositRequestHistory: false,
     canModifyQuantities: true,
     localSaleEnabled: false,
     localSaleAllLocations: false,
@@ -82,6 +83,7 @@ export default function UsersPage() {
       roleId: userToEdit.roleId || '',
       status: userToEdit.status || 'active',
       canEditItems: Boolean(userToEdit.canEditItems),
+      canViewDepositRequestHistory: userToEdit.canViewDepositRequestHistory === true,
       canModifyQuantities: userToEdit.canModifyQuantities !== false,
       localSaleEnabled: Boolean(userToEdit.localSaleEnabled),
       localSaleAllLocations: Boolean(userToEdit.localSaleAllLocations),
@@ -91,7 +93,7 @@ export default function UsersPage() {
 
   const resetForm = () => {
     setSelectedUser(null);
-    setFormValues({ username: '', email: '', password: '', roleId: '', status: 'active', canEditItems: false, canModifyQuantities: true, localSaleEnabled: false, localSaleAllLocations: false, localSaleLocationId: '' });
+    setFormValues({ username: '', email: '', password: '', roleId: '', status: 'active', canEditItems: false, canModifyQuantities: true, canViewDepositRequestHistory: false, localSaleEnabled: false, localSaleAllLocations: false, localSaleLocationId: '' });
   };
 
   const handleSubmit = async event => {
@@ -106,7 +108,7 @@ export default function UsersPage() {
           email: formValues.email,
           roleId: formValues.roleId,
           status: formValues.status,
-          ...(isAdmin ? { canEditItems: formValues.canEditItems, canModifyQuantities: formValues.canModifyQuantities } : {}),
+          ...(isAdmin ? { canEditItems: formValues.canEditItems, canModifyQuantities: formValues.canModifyQuantities, canViewDepositRequestHistory: formValues.canViewDepositRequestHistory } : {}),
           localSaleEnabled: formValues.localSaleEnabled,
           localSaleAllLocations: formValues.localSaleEnabled && formValues.localSaleAllLocations,
           localSaleLocationId: formValues.localSaleEnabled && !formValues.localSaleAllLocations ? formValues.localSaleLocationId : null
@@ -119,7 +121,7 @@ export default function UsersPage() {
         setSuccessMessage(`Usuario ${updated.username} actualizado.`);
       } else {
         const created = await api.post('/users', isAdmin ? formValues : (() => {
-          const { canEditItems, canModifyQuantities, ...payload } = formValues;
+          const { canEditItems, canModifyQuantities, canViewDepositRequestHistory, ...payload } = formValues;
           return payload;
         })());
         setUsers(prev => [created, ...prev]);
@@ -361,6 +363,22 @@ export default function UsersPage() {
                   Permitir modificar cajas y unidades
                 </label>
                 <small>Desmarque esta opción para permitir editar productos e imágenes sin cambiar el stock.</small>
+              </div>
+            )}
+            {isAdmin && (
+              <div className="input-group">
+                <label htmlFor="canViewDepositRequestHistory">Historial de solicitudes de depósito</label>
+                <label className="checkbox-label">
+                  <input
+                    id="canViewDepositRequestHistory"
+                    name="canViewDepositRequestHistory"
+                    type="checkbox"
+                    checked={formValues.canViewDepositRequestHistory}
+                    onChange={handleFormChange}
+                  />
+                  Permitir ver y buscar todas las solicitudes de depósitos
+                </label>
+                <small>Requiere acceso a Solicitudes de depósito. Solo consulta; no permite aprobar, reenviar ni eliminar.</small>
               </div>
             )}
             <div className="input-group">

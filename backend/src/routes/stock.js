@@ -20,7 +20,8 @@ const {
 } = require('../services/stockService');
 const { recordAuditEvent } = require('../services/auditService');
 const { parseDateBoundary } = require('../utils/dateRange');
-const { buildMovementScopeFilter, canAccessMovementHistory, LOCAL_SALE_REASON } = require('../utils/movementScope');
+const { buildMovementScopeFilter, getMovementListAccess, LOCAL_SALE_REASON } = require('../utils/movementScope');
+const { summarizeWithdrawals } = require('../utils/withdrawalSummary');
 const { collectGroupAndDescendantIds, buildGroupFilterValues } = require('../services/groupService');
 
 
@@ -646,24 +647,63 @@ router.post(
 );
 
 router.get(
+  '/withdrawal-summary',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    ensureStockAccess(req);
+    // Existing stock dashboards only need quantities and dates by article, not request records.
+    const movements = await MovementRequest.find({ status: 'executed', type: { $ne: 'ingress' } })
+      .select('item type fromLocation toLocation quantity executedAt approvedAt requestedAt')
+      .populate([
+        { path: 'item', select: 'code description' },
+        { path: 'fromLocation', select: 'type' },
+        { path: 'toLocation', select: 'type isLocal' }
+      ])
+      .lean();
+    const rows = movements.flatMap(movement => {
+      const type = movement.type === 'egress' ? 'egress' : determineMovementType(movement.fromLocation, movement.toLocation);
+      const itemId = extractReferenceId(movement.item);
+      if (type !== 'egress' || !itemId) return [];
+      return [{
+        itemId,
+        item: { id: itemId, code: movement.item?.code, description: movement.item?.description },
+        quantity: normalizeStoredQuantity(movement.quantity),
+        executedAt: movement.executedAt || movement.approvedAt || movement.requestedAt
+      }];
+    });
+    res.json(summarizeWithdrawals(rows));
+  })
+);
+
+router.get(
   '/requests',
   requireAuth,
   asyncHandler(async (req, res) => {
     ensureStockAccess(req);
     const { status, type, scope, history, locationId, from, to, itemId, itemCode, requestedBy, profile, page: rawPage, limit: rawLimit } = req.query || {};
-    const paginationRequested = rawPage !== undefined || rawLimit !== undefined;
-    const page = Math.max(parseInt(rawPage, 10) || 1, 1);
+    const normalizedScope = typeof scope === 'string' ? scope.trim() : '';
+    if ((scope !== undefined && typeof scope !== 'string') ||
+        (normalizedScope && !['deposits', 'local-sales'].includes(normalizedScope))) {
+      throw new HttpError(400, 'Ámbito de solicitudes inválido');
+    }
+    const normalizedStatus = typeof status === 'string' ? status.trim() : '';
+    if ((status !== undefined && typeof status !== 'string') ||
+        (normalizedStatus && !['pending', 'approved', 'rejected', 'executed'].includes(normalizedStatus))) {
+      throw new HttpError(400, 'Estado de solicitud inválido');
+    }
+    if (history !== undefined && history !== 'true' && history !== 'false') {
+      throw new HttpError(400, 'Valor de historial inválido');
+    }
+    const access = getMovementListAccess(req.user, { history, scope: normalizedScope, status: normalizedStatus });
+    if (!access) {
+      throw new HttpError(403, 'No tiene permiso para consultar este historial de solicitudes');
+    }
+    const paginationRequested = access.mode === 'history' || rawPage !== undefined || rawLimit !== undefined;
+    const page = Math.min(Math.max(parseInt(rawPage, 10) || 1, 1), 10000);
     const limit = Math.min(Math.max(parseInt(rawLimit, 10) || 25, 1), 100);
     const emptyResponse = () =>
       res.json(paginationRequested ? { requests: [], page, limit, total: 0, totalPages: 1 } : []);
-    const normalizedScope = typeof scope === 'string' ? scope.trim() : '';
-    if (normalizedScope && !['deposits', 'local-sales'].includes(normalizedScope)) {
-      throw new HttpError(400, 'Ámbito de solicitudes inválido');
-    }
-    if (!canAccessMovementHistory(req.user, { history, scope: normalizedScope })) {
-      throw new HttpError(403, 'Solo un administrador puede consultar el historial de solicitudes');
-    }
-    const filter = buildMovementScopeFilter(normalizedScope);
+    const filter = buildMovementScopeFilter(access.scope);
     const normalizedLocationId = typeof locationId === 'string' ? locationId.trim() : '';
     if (normalizedLocationId) {
       if (normalizedScope !== 'local-sales' || !Types.ObjectId.isValid(normalizedLocationId)) {
@@ -672,8 +712,8 @@ router.get(
       filter.fromLocation = normalizedLocationId;
     }
     const normalizedType = typeof type === 'string' ? type.trim() : '';
-    if (status) {
-      filter.status = status;
+    if (normalizedStatus) {
+      filter.status = normalizedStatus;
     }
     const normalizedItemId = typeof itemId === 'string' ? itemId.trim() : '';
     const normalizedItemCode = typeof itemCode === 'string' ? itemCode.trim() : '';
@@ -792,7 +832,18 @@ router.get(
       requestQuery.skip((page - 1) * limit).limit(limit);
     }
     const requests = await requestQuery;
-    const serialized = requests.map(serializeMovementRequest);
+    const serialized = requests.map(request => {
+      const item = serializeMovementRequest(request);
+      if (access.mode !== 'history') return item;
+      // Match what the deposit history shows without distributing contact details.
+      for (const field of ['requestedBy', 'approvedBy']) {
+        if (item[field] && typeof item[field] === 'object') delete item[field].email;
+      }
+      for (const field of ['fromLocation', 'toLocation']) {
+        if (item[field] && typeof item[field] === 'object') delete item[field].contactInfo;
+      }
+      return item;
+    });
     let filteredByType =
       mustFilterLegacyTypes
         ? serialized.filter(request => request.type === normalizedType)
@@ -818,6 +869,9 @@ router.post(
   '/request/:id/resubmit',
   requirePermission('stock.request'),
   asyncHandler(async (req, res) => {
+    if (req.user?.role !== 'Administrador') {
+      throw new HttpError(403, 'Solo un administrador puede reenviar solicitudes');
+    }
     const { id } = req.params;
     const request = await MovementRequest.findById(id);
     if (!request) {

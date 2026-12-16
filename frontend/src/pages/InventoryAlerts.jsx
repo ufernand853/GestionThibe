@@ -185,7 +185,7 @@ export default function InventoryAlertsPage() {
         if (!active) return;
         setItemsSnapshot(collectedItems);
         if (canManageRequests) {
-          const requestsResponse = await api.get('/stock/requests');
+          const requestsResponse = await api.get('/stock/withdrawal-summary');
           setRequests(Array.isArray(requestsResponse) ? requestsResponse : []);
         }
         const locationsResponse = await api.get('/locations');

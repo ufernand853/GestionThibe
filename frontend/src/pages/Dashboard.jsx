@@ -160,20 +160,25 @@ export default function DashboardPage() {
         const [
           locationTotals,
           locationsResponse,
-          requestsResponse,
+          pendingResponse,
+          withdrawalResponse,
           collectedItems,
           attentionConfigResponse
         ] = await Promise.all([
           shouldLoadStockSummary ? api.get('/reports/stock/by-location') : Promise.resolve([]),
           shouldLoadLocations ? api.get('/locations') : Promise.resolve([]),
-          shouldLoadRequests ? api.get('/stock/requests') : Promise.resolve([]),
+          shouldLoadRequests ? api.get('/stock/requests', { query: { status: 'pending' } }) : Promise.resolve([]),
+          shouldLoadRequests ? api.get('/stock/withdrawal-summary') : Promise.resolve([]),
           fetchAllItems(),
           attentionConfigPromise
         ]);
         if (!active) return;
         setStockByLocation(Array.isArray(locationTotals) ? locationTotals : []);
         setLocations(Array.isArray(locationsResponse) ? locationsResponse : []);
-        setRequests(Array.isArray(requestsResponse) ? requestsResponse : []);
+        setRequests([
+          ...(Array.isArray(pendingResponse) ? pendingResponse : []),
+          ...(Array.isArray(withdrawalResponse) ? withdrawalResponse : [])
+        ]);
         setItemsSnapshot(collectedItems);
         const normalizedManualIds = normalizeManualAttentionIds(attentionConfigResponse?.manualAttentionIds);
         setManualAttentionIds(normalizedManualIds);
